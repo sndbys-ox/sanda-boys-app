@@ -116,6 +116,10 @@ hr{border:0;border-top:1px solid #eee;margin:14px 0}
 <label>保護者共通パスワード</label>
 <input id="sharedPassword" type="password" placeholder="8文字以上">
 <button type="button" onclick="createParentAccount()">アカウント作成・再設定</button>
+  <button type="button" class="secondary" onclick="bulkCreateParentAccounts()">
+  残りの保護者アカウントを一括作成
+</button>
+<p id="bulkAccountMsg" class="small"></p>
 <p id="accountMsg" class="small"></p>
 <hr>
 <div class="row">
