@@ -221,6 +221,7 @@ function clearPlayers() {
   document.querySelectorAll(".targetPlayer").forEach(c=>c.checked=false);
 }
 async function createEvent() {
+alert("createEventが呼ばれました");
   msg("adminMsg","");
   const title=document.getElementById("eventTitle").value.trim();
   const event_date=document.getElementById("eventDate").value;
