@@ -24,9 +24,9 @@ button.danger{background:#a83232}
 button:disabled{opacity:.5;cursor:wait}
 .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .row>*{flex:1}
-.small{font-size:12px;color:#657782}
+.small{font-size:12px;color:#657782;white-space:pre-wrap}
 .error{color:#b42318;white-space:pre-wrap;font-size:13px}
-.success{color:#17633c;font-size:13px}
+.success{color:#17633c;font-size:13px;white-space:pre-wrap}
 .hidden{display:none!important}
 .player{display:flex;align-items:center;gap:8px;padding:8px;border-bottom:1px solid #eee;font-weight:400;margin:0}
 .player input{width:auto}
@@ -44,6 +44,7 @@ hr{border:0;border-top:1px solid #eee;margin:14px 0}
 #adminMsg{min-height:20px;margin:8px 0 0}
 .account-row{padding:12px 0;border-top:1px solid #eee}
 .account-row button{font-size:13px;padding:8px 12px}
+#bulkAccountDetails{margin-top:12px;padding:12px;background:#fff5f5;border-radius:8px;white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px;color:#922}
 </style>
 </head>
 <body>
@@ -116,10 +117,11 @@ hr{border:0;border-top:1px solid #eee;margin:14px 0}
 <label>保護者共通パスワード</label>
 <input id="sharedPassword" type="password" placeholder="8文字以上">
 <button type="button" onclick="createParentAccount()">アカウント作成・再設定</button>
-  <button type="button" class="secondary" onclick="bulkCreateParentAccounts()">
-  残りの保護者アカウントを一括作成
+<button type="button" class="secondary" id="bulkCreateButton" onclick="bulkCreateParentAccounts()">
+残りの保護者アカウントを一括作成
 </button>
-<p id="bulkAccountMsg" class="small"></p>
+<p id="bulkAccountMsg" class="small" aria-live="polite"></p>
+<div id="bulkAccountDetails" class="hidden"></div>
 <p id="accountMsg" class="small"></p>
 <hr>
 <div class="row">
@@ -205,7 +207,6 @@ async function login(){
   try{
     let email=loginId;
 
-    // 保護者IDならサーバーで内部メールアドレスに変換
     if(!loginId.includes("@")){
       const result=await accountApi("resolve",{loginId});
       email=result.email;
@@ -277,6 +278,8 @@ async function refresh(){
     renderAccountPlayers();
     renderEvents();
     msg("adminMsg","イベント作成の準備ができています。","small");
+
+    if(isAdmin())await loadAccounts();
 
   }catch(e){
     console.error(e);
@@ -560,6 +563,9 @@ async function createParentAccount(){
 
 /* 保護者アカウント一括作成 */
 async function bulkCreateParentAccounts(){
+  const button=el("bulkCreateButton");
+  const details=el("bulkAccountDetails");
+
   if(!isAdmin()){
     alert("管理者ではありません。");
     return;
@@ -574,10 +580,14 @@ async function bulkCreateParentAccounts(){
 
   if(!confirm(
     "現役選手の全世帯を確認し、未作成の世帯だけアカウントを作成します。\n"+
-    "作成済みの小谷家などのアカウントは変更しません。\n\n"+
+    "作成済みアカウントは変更しません。\n\n"+
     "実行してよろしいですか？"
   ))return;
 
+  button.disabled=true;
+  button.textContent="一括作成中…";
+  details.classList.add("hidden");
+  details.textContent="";
   msg("bulkAccountMsg","一括作成中です。画面を閉じずにお待ちください…","small");
 
   try{
@@ -591,17 +601,25 @@ async function bulkCreateParentAccounts(){
       result.failed?"error":"success"
     );
 
+    if(result.failed){
+      const errors=(result.results||[])
+        .filter(x=>x.status==="error")
+        .map(x=>"世帯ID："+x.household_id+"\n理由："+x.reason);
+
+      details.textContent="【失敗した世帯の詳細】\n\n"+errors.join("\n\n");
+      details.classList.remove("hidden");
+    }else{
+      details.classList.add("hidden");
+    }
+
     el("sharedPassword").value="";
     await loadAccounts();
 
-    if(result.failed){
-      const errors=result.results
-        .filter(x=>x.status==="error")
-        .map(x=>x.reason);
-      alert("一部エラーがあります。\n"+errors.join("\n"));
-    }
   }catch(e){
-    msg("bulkAccountMsg","エラー："+e.message,"error");
+    msg("bulkAccountMsg","一括作成エラー："+e.message,"error");
+  }finally{
+    button.disabled=false;
+    button.textContent="残りの保護者アカウントを一括作成";
   }
 }
 
@@ -728,6 +746,7 @@ window.toggleCapacity=toggleCapacity;
 window.saveAttendance=saveAttendance;
 window.saveVehicle=saveVehicle;
 window.createParentAccount=createParentAccount;
+window.bulkCreateParentAccounts=bulkCreateParentAccounts;
 window.loadAccounts=loadAccounts;
 window.changeAccountStatus=changeAccountStatus;
 
