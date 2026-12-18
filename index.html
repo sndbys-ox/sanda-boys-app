@@ -236,12 +236,15 @@ async function createEvent() {
   }
   try {
     const created=await db.from("events").insert({
-      title,event_date,location,notes,
-      response_deadline:new Date(deadline).toISOString(),
-      created_by:user.id
-    }).select().single();
-    if(created.error) throw created.error;
+  title,event_date,location,notes,
+  response_deadline:new Date(deadline).toISOString(),
+  created_by:user.id
+}).select().single();
 
+if(created.error) {
+  alert("イベント登録エラー：" + JSON.stringify(created.error));
+  throw created.error;
+}
     const inserted=await db.from("event_targets").insert(
       playerIds.map(player_id=>({event_id:created.data.id,player_id}))
     );
