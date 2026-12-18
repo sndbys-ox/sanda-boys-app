@@ -1,4 +1,3 @@
-
 const SUPABASE_URL = "https://puvcdbknkmhsgpvegoez.supabase.co";
 
 const json = (data, status = 200) =>
@@ -71,14 +70,14 @@ async function getHouseholdPlayers(secret, householdId) {
   );
 }
 
-async function getHouseholdId(secret, jersey) {
+async function getHouseholdId(secret, cohort, jersey) {
   const players = await api(
-    `/rest/v1/players?jersey_number=eq.${encodeURIComponent(jersey)}&is_active=eq.true&select=id`,
+    `/rest/v1/players?cohort=eq.${encodeURIComponent(cohort)}&jersey_number=eq.${encodeURIComponent(jersey)}&is_active=eq.true&select=id`,
     secret
   );
 
   if (!players.length) {
-    throw new Error(`背番号${jersey}の選手が見つかりません`);
+    throw new Error(`${cohort}期・背番号${jersey}の選手が見つかりません`);
   }
 
   const links = await api(
@@ -87,7 +86,7 @@ async function getHouseholdId(secret, jersey) {
   );
 
   if (!links.length) {
-    throw new Error(`背番号${jersey}の世帯情報がありません`);
+    throw new Error("選手の世帯情報がありません");
   }
 
   return links[0].household_id;
@@ -159,6 +158,307 @@ async function createHouseholdAccount(secret, householdId, password) {
   };
 }
 
+async function nextFamilyCode(secret) {
+  const rows = await api(
+    "/rest/v1/households?select=family_code",
+    secret
+  );
+
+  let max = 0;
+
+  for (const row of rows) {
+    const match = String(row.family_code || "").match(/^SANDA(\d+)$/);
+    if (match) max = Math.max(max, Number(match[1]));
+  }
+
+  const next = max + 1;
+
+  if (next > 999) {
+    throw new Error("世帯コードの上限に達しました");
+  }
+
+  return `SANDA${String(next).padStart(2, "0")}`;
+}
+
+async function createNewHousehold(secret, cohort, jersey, fullName, password) {
+  let householdId = null;
+  let playerId = null;
+  let authUserId = null;
+
+  try {
+    const familyCode = await nextFamilyCode(secret);
+
+    const household = await api("/rest/v1/households", secret, {
+      method: "POST",
+      headers: { Prefer: "return=representation" },
+      body: JSON.stringify({ family_code: familyCode })
+    });
+
+    householdId = household?.[0]?.id;
+
+    if (!householdId) throw new Error("世帯を作成できませんでした");
+
+    const player = await api("/rest/v1/players", secret, {
+      method: "POST",
+      headers: { Prefer: "return=representation" },
+      body: JSON.stringify({
+        cohort,
+        jersey_number: jersey,
+        full_name: fullName,
+        is_active: true
+      })
+    });
+
+    playerId = player?.[0]?.id;
+
+    if (!playerId) throw new Error("選手を作成できませんでした");
+
+    await api("/rest/v1/player_households", secret, {
+      method: "POST",
+      headers: { Prefer: "return=minimal" },
+      body: JSON.stringify({
+        player_id: playerId,
+        household_id: householdId
+      })
+    });
+
+    const created = await api("/auth/v1/admin/users", secret, {
+      method: "POST",
+      body: JSON.stringify({
+        email: `household-${householdId}@example.com`,
+        password,
+        email_confirm: true,
+        user_metadata: {
+          login_ids: [`sanda.${jersey}`]
+        }
+      })
+    });
+
+    authUserId = created.id;
+
+    await api("/rest/v1/profiles", secret, {
+      method: "POST",
+      headers: { Prefer: "return=minimal" },
+      body: JSON.stringify({
+        user_id: authUserId,
+        household_id: householdId,
+        is_admin: false
+      })
+    });
+
+    return {
+      status: "created",
+      household_id: householdId,
+      family_code: familyCode,
+      login_ids: [`sanda.${jersey}`]
+    };
+
+  } catch (e) {
+    if (authUserId) {
+      try {
+        await api(`/auth/v1/admin/users/${authUserId}`, secret, {
+          method: "DELETE"
+        });
+      } catch {}
+    }
+
+    if (playerId) {
+      try {
+        await api(
+          `/rest/v1/player_households?player_id=eq.${playerId}`,
+          secret,
+          { method: "DELETE" }
+        );
+      } catch {}
+
+      try {
+        await api(`/rest/v1/players?id=eq.${playerId}`, secret, {
+          method: "DELETE"
+        });
+      } catch {}
+    }
+
+    if (householdId) {
+      try {
+        await api(`/rest/v1/households?id=eq.${householdId}`, secret, {
+          method: "DELETE"
+        });
+      } catch {}
+    }
+
+    throw e;
+  }
+}
+
+async function addSibling(secret, cohort, jersey, fullName, siblingPlayerId) {
+  const siblings = await api(
+    `/rest/v1/players?id=eq.${encodeURIComponent(siblingPlayerId)}&is_active=eq.true&select=id,cohort,jersey_number`,
+    secret
+  );
+
+  if (!siblings.length) {
+    throw new Error("追加先の兄弟姉妹が見つかりません");
+  }
+
+  const siblingLinks = await api(
+    `/rest/v1/player_households?player_id=eq.${encodeURIComponent(siblingPlayerId)}&select=household_id`,
+    secret
+  );
+
+  if (!siblingLinks.length) {
+    throw new Error("兄弟姉妹の世帯情報がありません");
+  }
+
+  const householdId = siblingLinks[0].household_id;
+
+  const profiles = await api(
+    `/rest/v1/profiles?household_id=eq.${encodeURIComponent(householdId)}&select=user_id`,
+    secret
+  );
+
+  if (!profiles.length) {
+    throw new Error("この世帯の保護者アカウントがありません。先に既存アカウントを作成してください");
+  }
+
+  const users = await getUsers(secret);
+  const existingUser = users.find(u => u.id === profiles[0].user_id);
+
+  if (!existingUser) {
+    throw new Error("既存の保護者アカウントを確認できません");
+  }
+
+  const player = await api("/rest/v1/players", secret, {
+    method: "POST",
+    headers: { Prefer: "return=representation" },
+    body: JSON.stringify({
+      cohort,
+      jersey_number: jersey,
+      full_name: fullName,
+      is_active: true
+    })
+  });
+
+  const playerId = player?.[0]?.id;
+
+  if (!playerId) throw new Error("新しい選手を作成できませんでした");
+
+  try {
+    await api("/rest/v1/player_households", secret, {
+      method: "POST",
+      headers: { Prefer: "return=minimal" },
+      body: JSON.stringify({
+        player_id: playerId,
+        household_id: householdId
+      })
+    });
+
+    const householdPlayers = await getHouseholdPlayers(secret, householdId);
+    const loginIds = householdPlayers
+      .filter(p => p.is_active !== false)
+      .map(p => `sanda.${String(p.jersey_number)}`);
+
+    await api(`/auth/v1/admin/users/${existingUser.id}`, secret, {
+      method: "PUT",
+      body: JSON.stringify({
+        user_metadata: {
+          ...(existingUser.user_metadata || {}),
+          login_ids: [...new Set(loginIds)]
+        }
+      })
+    });
+
+    return {
+      status: "added",
+      household_id: householdId,
+      login_ids: [...new Set(loginIds)]
+    };
+
+  } catch (e) {
+    try {
+      await api(
+        `/rest/v1/player_households?player_id=eq.${playerId}`,
+        secret,
+        { method: "DELETE" }
+      );
+    } catch {}
+
+    try {
+      await api(`/rest/v1/players?id=eq.${playerId}`, secret, {
+        method: "DELETE"
+      });
+    } catch {}
+
+    throw e;
+  }
+}
+
+/* 2027年1月1日以降、最初の管理者操作時に16期を卒団扱いにする */
+async function retireSixteenth(secret) {
+  const today = new Date().toISOString().slice(0, 10);
+  if (today < "2027-01-01") return { retired: false };
+
+  await api(
+    "/rest/v1/players?cohort=eq.16&is_active=eq.true",
+    secret,
+    {
+      method: "PATCH",
+      headers: { Prefer: "return=minimal" },
+      body: JSON.stringify({ is_active: false })
+    }
+  );
+
+  const links = await api(
+    "/rest/v1/player_households?select=player_id,household_id",
+    secret
+  );
+
+  const players = await api(
+    "/rest/v1/players?select=id,cohort,jersey_number,is_active",
+    secret
+  );
+
+  const playerMap = new Map(players.map(p => [p.id, p]));
+  const householdIds = [...new Set(
+    links
+      .filter(x => playerMap.get(x.player_id)?.cohort === 16)
+      .map(x => x.household_id)
+  )];
+
+  const users = await getUsers(secret);
+
+  for (const householdId of householdIds) {
+    const householdPlayers = await getHouseholdPlayers(secret, householdId);
+    const activePlayers = householdPlayers.filter(p => p.is_active !== false);
+
+    const profiles = await api(
+      `/rest/v1/profiles?household_id=eq.${encodeURIComponent(householdId)}&select=user_id`,
+      secret
+    );
+
+    if (!profiles.length) continue;
+
+    const authUser = users.find(u => u.id === profiles[0].user_id);
+    if (!authUser) continue;
+
+    const loginIds = activePlayers.map(p =>
+      `sanda.${String(p.jersey_number)}`
+    );
+
+    await api(`/auth/v1/admin/users/${authUser.id}`, secret, {
+      method: "PUT",
+      body: JSON.stringify({
+        user_metadata: {
+          ...(authUser.user_metadata || {}),
+          login_ids: loginIds
+        },
+        ...(activePlayers.length ? {} : { ban_duration: "876000h" })
+      })
+    });
+  }
+
+  return { retired: true, households_checked: householdIds.length };
+}
+
 export async function onRequest(context) {
   const { request, env } = context;
 
@@ -211,9 +511,7 @@ export async function onRequest(context) {
     const authHeader = request.headers.get("Authorization") || "";
     const token = authHeader.replace(/^Bearer\s+/i, "");
 
-    if (!token) {
-      return json({ error: "ログインが必要です" }, 401);
-    }
+    if (!token) return json({ error: "ログインが必要です" }, 401);
 
     const currentResponse = await fetch(
       `${SUPABASE_URL}/auth/v1/user`,
@@ -240,6 +538,13 @@ export async function onRequest(context) {
       return json({ error: "管理者権限がありません" }, 403);
     }
 
+    if (action === "retire_16") {
+      return json({
+        success: true,
+        ...(await retireSixteenth(secret))
+      });
+    }
+
     if (action === "list") {
       const users = await getUsers(secret);
       const allProfiles = await api(
@@ -247,10 +552,7 @@ export async function onRequest(context) {
         secret
       );
 
-      const profileMap = new Map(
-        allProfiles.map(p => [p.user_id, p])
-      );
-
+      const profileMap = new Map(allProfiles.map(p => [p.user_id, p]));
       const accounts = [];
 
       for (const u of users) {
@@ -270,19 +572,64 @@ export async function onRequest(context) {
       return json({ accounts });
     }
 
+    if (action === "new_recruit") {
+      const cohort = Number(body.cohort);
+      const jersey = Number(body.jersey);
+      const fullName = String(body.fullName || "").trim();
+      const siblingPlayerId = String(body.siblingPlayerId || "");
+      const password = String(body.password || "");
+
+      if (![17, 18, 19].includes(cohort)) {
+        return json({ error: "登録できる期を確認してください（17・18・19期）" }, 400);
+      }
+
+      if (!Number.isInteger(jersey) || jersey < 0 || jersey > 99) {
+        return json({ error: "背番号は0〜99で入力してください" }, 400);
+      }
+
+      if (!fullName) return json({ error: "選手名を入力してください" }, 400);
+
+      const duplicate = await api(
+        `/rest/v1/players?cohort=eq.${cohort}&jersey_number=eq.${jersey}&select=id`,
+        secret
+      );
+
+      if (duplicate.length) {
+        return json({ error: `${cohort}期の背番号${jersey}はすでに登録されています` }, 409);
+      }
+
+      if (siblingPlayerId) {
+        const result = await addSibling(
+          secret, cohort, jersey, fullName, siblingPlayerId
+        );
+        return json({ success: true, ...result });
+      }
+
+      if (password.length < 8) {
+        return json({ error: "新しい世帯のパスワードは8文字以上にしてください" }, 400);
+      }
+
+      const result = await createNewHousehold(
+        secret, cohort, jersey, fullName, password
+      );
+
+      return json({ success: true, ...result });
+    }
+
     if (action === "create") {
+      const cohort = Number(body.cohort);
       const jersey = String(body.jersey || "").trim();
       const password = String(body.password || "");
 
-      if (!/^\d{1,3}$/.test(jersey)) {
-        return json({ error: "背番号を確認してください" }, 400);
+      if (![16, 17, 18, 19].includes(cohort) || !/^\d{1,2}$/.test(jersey)) {
+        return json({ error: "期と背番号を確認してください" }, 400);
       }
 
       if (password.length < 8) {
         return json({ error: "共通パスワードは8文字以上にしてください" }, 400);
       }
 
-      const householdId = await getHouseholdId(secret, jersey);
+      const householdId = await getHouseholdId(secret, cohort, jersey);
       const players = await getHouseholdPlayers(secret, householdId);
       const loginIds = players
         .filter(p => p.is_active !== false)
@@ -297,25 +644,24 @@ export async function onRequest(context) {
         const users = await getUsers(secret);
         const existingUser = users.find(u => u.id === existing[0].user_id);
 
-        if (!existingUser) {
-          throw new Error("既存アカウントを確認できません");
-        }
+        if (!existingUser) throw new Error("既存アカウントを確認できません");
 
         await api(`/auth/v1/admin/users/${existingUser.id}`, secret, {
           method: "PUT",
           body: JSON.stringify({
             password,
             ban_duration: "none",
-            user_metadata: { login_ids: loginIds }
+            user_metadata: {
+              ...(existingUser.user_metadata || {}),
+              login_ids: loginIds
+            }
           })
         });
 
         return json({ success: true, updated: true, login_ids: loginIds });
       }
 
-      const result = await createHouseholdAccount(
-        secret, householdId, password
-      );
+      const result = await createHouseholdAccount(secret, householdId, password);
 
       return json({
         success: true,
@@ -341,28 +687,19 @@ export async function onRequest(context) {
         secret
       );
 
-      const linkMap = new Map(
-        allLinks.map(x => [x.player_id, x.household_id])
-      );
+      const linkMap = new Map(allLinks.map(x => [x.player_id, x.household_id]));
 
       const householdIds = [...new Set(
-        activePlayers
-          .map(p => linkMap.get(p.id))
-          .filter(Boolean)
+        activePlayers.map(p => linkMap.get(p.id)).filter(Boolean)
       )];
 
       const householdId = householdIds[offset];
 
       if (!householdId) {
         return json({
-          success: true,
-          done: true,
-          nextOffset: offset,
-          total: householdIds.length,
-          created: 0,
-          skipped: 0,
-          failed: 0,
-          results: []
+          success: true, done: true, nextOffset: offset,
+          total: householdIds.length, created: 0, skipped: 0,
+          failed: 0, results: []
         });
       }
 
@@ -426,8 +763,6 @@ export async function onRequest(context) {
     return json({ error: "操作が指定されていません" }, 400);
 
   } catch (error) {
-    return json({
-      error: error.message || "処理に失敗しました"
-    }, 500);
+    return json({ error: error.message || "処理に失敗しました" }, 500);
   }
 }
