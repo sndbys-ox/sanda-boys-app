@@ -1,3 +1,4 @@
+
 <!DOCTYPE html>
 <html lang="ja">
 <head>
@@ -20,7 +21,7 @@ input,select,textarea{width:100%;padding:11px;border:1px solid #cbd5dc;border-ra
 button{border:0;border-radius:8px;background:#17618e;color:white;padding:12px 16px;font-size:15px;font-weight:600;cursor:pointer;margin:5px 3px 5px 0}
 button.secondary{background:#e8eef2;color:#29485b}
 button.danger{background:#a83232}
-button:disabled{opacity:.5;cursor:wait}
+button:disabled{opacity:.5;cursor:not-allowed}
 .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .row>*{flex:1}
 .small{font-size:12px;color:#657782;white-space:pre-wrap}
@@ -53,6 +54,45 @@ hr{border:0;border-top:1px solid #eee;margin:14px 0}
 .summary-line{font-size:13px;margin:4px 0}
 .comment-box{background:#f5f7f8;border-radius:7px;padding:9px;margin:7px 0;font-size:13px;white-space:pre-wrap}
 details summary{cursor:pointer;font-weight:600;padding:7px 0}
+
+/* アカウント一覧ポップアップ */
+.modal-backdrop{
+  position:fixed;inset:0;background:#0009;z-index:1000;
+  display:flex;align-items:center;justify-content:center;padding:12px
+}
+.modal-panel{
+  background:#fff;width:100%;max-width:950px;max-height:92vh;
+  overflow:auto;border-radius:14px;padding:16px;
+  box-shadow:0 8px 30px #0004
+}
+.modal-header{
+  display:flex;align-items:center;justify-content:space-between;
+  gap:10px;position:sticky;top:-16px;background:white;
+  padding:8px 0 12px;z-index:2;border-bottom:1px solid #eee
+}
+.modal-header h2{margin:0}
+.modal-close{background:#e8eef2;color:#29485b;padding:8px 13px;margin:0}
+.account-note{font-size:12px;color:#657782;margin:10px 0}
+.account-table-wrap{overflow-x:auto;margin-top:12px}
+.account-table{width:100%;border-collapse:collapse;min-width:720px;font-size:13px}
+.account-table th,.account-table td{
+  padding:10px 8px;border-bottom:1px solid #e4e8eb;
+  text-align:left;vertical-align:middle
+}
+.account-table th{background:#f1f5f7;white-space:nowrap}
+.account-table tr.inactive-row{background:#f7f7f7;color:#89939a}
+.account-table button{font-size:12px;padding:7px 10px;margin:2px;white-space:nowrap}
+.account-state{font-weight:600;white-space:nowrap}
+.account-state.active{color:#17633c}
+.account-state.stopped{color:#b42318}
+.account-state.none{color:#888}
+.account-actions{min-width:145px}
+.account-login{font-weight:600;white-space:nowrap}
+.account-shared{font-size:11px;color:#657782}
+@media(max-width:600px){
+  .modal-panel{padding:12px;max-height:94vh}
+  .modal-header{top:-12px}
+}
 </style>
 </head>
 <body>
@@ -174,9 +214,9 @@ details summary{cursor:pointer;font-weight:600;padding:7px 0}
 <hr>
 <div class="row">
 <h3 style="margin:0">登録済みアカウント</h3>
-<button type="button" class="secondary" onclick="loadAccounts()">一覧を更新</button>
+<button type="button" class="secondary" onclick="loadAccounts(true)">一覧を更新</button>
 </div>
-<div id="accountList"><p class="small">一覧を読み込んでください。</p></div>
+<p class="small">選手ごとの登録状況・ログインID・世帯アカウントの状態を確認できます。</p>
 </div>
 
 </section>
@@ -187,6 +227,26 @@ details summary{cursor:pointer;font-weight:600;padding:7px 0}
 </section>
 </section>
 </main>
+
+<!-- アカウント一覧ポップアップ -->
+<div id="accountModal" class="modal-backdrop hidden" onclick="closeAccountModal(event)">
+  <div class="modal-panel" role="dialog" aria-modal="true" aria-labelledby="accountModalTitle">
+    <div class="modal-header">
+      <h2 id="accountModalTitle">登録済みアカウント一覧</h2>
+      <button type="button" class="modal-close" onclick="closeAccountModal()">閉じる ✕</button>
+    </div>
+    <p class="account-note">
+      選手ごとの登録状況です。兄弟姉妹が同じ世帯の場合、ログインIDと保護者アカウントは共通です。
+      アカウントの停止・再開は世帯全体に適用されます。
+    </p>
+    <div class="row">
+      <button type="button" class="secondary" onclick="loadAccounts(false)">一覧を再読み込み</button>
+    </div>
+    <div id="accountList">
+      <p class="small">一覧を読み込んでください。</p>
+    </div>
+  </div>
+</div>
 
 <script>
 'use strict';
@@ -276,6 +336,7 @@ async function login(){
 }
 
 async function logout(){
+  closeAccountModal();
   const {error}=await db.auth.signOut();
   if(error){
     alert("ログアウトエラー："+error.message);
@@ -337,7 +398,8 @@ async function refresh(){
     renderEvents();
     msg("adminMsg","イベント作成の準備ができています。","small");
 
-    if(isAdmin())await loadAccounts();
+    /* 管理者ログイン時は一覧データだけ更新。ポップアップは勝手に開かない */
+    if(isAdmin())await loadAccounts(false);
 
   }catch(e){
     console.error(e);
@@ -908,7 +970,7 @@ async function bulkCreateParentAccounts(){
     }
 
     el("sharedPassword").value="";
-    await loadAccounts();
+    await loadAccounts(false);
 
   }catch(e){
     msg("bulkAccountMsg","一括作成を中断しました。\n"+
@@ -921,47 +983,158 @@ async function bulkCreateParentAccounts(){
   }
 }
 
-/* アカウント一覧 */
-async function loadAccounts(){
+/* アカウント一覧ポップアップを開閉 */
+function openAccountModal(){
+  el("accountModal").classList.remove("hidden");
+}
+
+function closeAccountModal(event){
+  if(event && event.target!==el("accountModal"))return;
+  el("accountModal").classList.add("hidden");
+}
+
+/* 選手ごとのアカウント一覧 */
+async function loadAccounts(showModal=true){
   const node=el("accountList");
+
+  if(showModal)openAccountModal();
+
   node.innerHTML='<p class="small">読み込み中…</p>';
 
   try{
     if(!isAdmin())throw new Error("管理者ではありません。");
 
     const result=await accountApi("list");
+    const rows=result.players||[];
 
-    if(!result.accounts.length){
-      node.innerHTML='<p class="small">アカウントはまだありません。</p>';
+    if(!rows.length){
+      node.innerHTML='<p class="small">登録されている選手はいません。</p>';
       return;
     }
 
-    node.innerHTML=result.accounts.map(a=>`
-      <div class="account-row">
-        <strong>${esc((a.login_ids||[]).join(" / "))}</strong>
-        <div class="small">${a.active?"利用中":"停止中"}</div>
-        <button type="button"
-          class="${a.active?"danger":"secondary"}"
-          onclick="changeAccountStatus('${esc(a.user_id)}',${a.active})">
-          ${a.active?"停止する":"再開する"}
-        </button>
-      </div>`).join("");
+    /* 期・背番号順に並べる */
+    rows.sort((a,b)=>
+      Number(a.cohort)-Number(b.cohort)||
+      Number(a.jersey_number)-Number(b.jersey_number)
+    );
+
+    /* 世帯ごとのアカウント操作は最初の1行だけに表示 */
+    const shownHouseholds=new Set();
+
+    const body=rows.map(p=>{
+      const active=p.player_active!==false;
+      const householdKey=p.household_id||("player-"+p.player_id);
+      const hasAccount=!!p.account_exists;
+      const isAdminAccount=!!p.is_admin;
+      const showAccountAction=
+        hasAccount&&!isAdminAccount&&!shownHouseholds.has(householdKey);
+
+      if(showAccountAction)shownHouseholds.add(householdKey);
+
+      let accountState="アカウントなし";
+      let stateClass="none";
+
+      if(hasAccount){
+        accountState=p.account_active?"利用中":"停止中";
+        stateClass=p.account_active?"active":"stopped";
+      }
+
+      let accountAction="";
+
+      if(showAccountAction){
+        accountAction=`
+          <button type="button"
+            class="${p.account_active?"danger":"secondary"}"
+            onclick="changeAccountStatus('${esc(p.user_id)}',${p.account_active})">
+            ${p.account_active?"世帯アカウント停止":"世帯アカウント再開"}
+          </button>`;
+      }else if(hasAccount&&isAdminAccount){
+        accountAction='<span class="small">管理者アカウント</span>';
+      }else if(hasAccount){
+        accountAction='<span class="account-shared">同一世帯で共有</span>';
+      }
+
+      return `<tr class="${active?"":"inactive-row"}">
+        <td>${esc(p.cohort)}期</td>
+        <td>${esc(p.jersey_number)}</td>
+        <td>${esc(p.full_name)}</td>
+        <td class="account-login">${esc(p.login_id)}</td>
+        <td><span class="account-state ${stateClass}">${accountState}</span></td>
+        <td class="account-actions">
+          ${accountAction}
+          <button type="button" class="danger"
+            ${active?"":"disabled"}
+            onclick="deletePlayer('${esc(p.player_id)}','${esc(p.full_name)}')">
+            ${active?"削除":"削除済み"}
+          </button>
+        </td>
+      </tr>`;
+    }).join("");
+
+    node.innerHTML=`
+      <div class="account-table-wrap">
+        <table class="account-table">
+          <thead>
+            <tr>
+              <th>期</th>
+              <th>背番号</th>
+              <th>選手氏名</th>
+              <th>ログインID</th>
+              <th>アカウント状態</th>
+              <th>操作・削除</th>
+            </tr>
+          </thead>
+          <tbody>${body}</tbody>
+        </table>
+      </div>
+      <p class="account-note">
+        ※削除済みの選手も履歴確認のため一覧に残ります。削除ボタンは再操作できない状態で表示されます。
+      </p>`;
 
   }catch(e){
     node.innerHTML=`<p class="error">${esc(e.message)}</p>`;
   }
 }
 
+/* 選手を削除（履歴を残して非アクティブ化） */
+async function deletePlayer(playerId,fullName){
+  const confirmed=confirm(
+    "「"+fullName+"」を選手一覧から削除しますか？\n\n"+
+    "・現役選手一覧から外れます\n"+
+    "・過去のイベントや出欠履歴は残ります\n"+
+    "・兄弟姉妹がいる場合、その世帯アカウントは残ります\n\n"+
+    "この操作を実行しますか？"
+  );
+
+  if(!confirmed)return;
+
+  try{
+    await accountApi("delete_player",{playerId});
+    alert("選手を削除しました。過去の履歴は残っています。");
+
+    /* 選手一覧・イベント表示・アカウント一覧を更新 */
+    await refresh();
+    await loadAccounts(false);
+
+  }catch(e){
+    alert("削除エラー："+e.message);
+  }
+}
+
+/* 世帯アカウントの停止・再開 */
 async function changeAccountStatus(userId,active){
   const action=active?"disable":"enable";
   const label=active?"停止":"再開";
 
-  if(!confirm("このアカウントを"+label+"しますか？"))return;
+  if(!confirm(
+    "この世帯の保護者アカウントを"+label+"しますか？\n\n"+
+    "兄弟姉妹が同じ世帯に登録されている場合、全員のログインに影響します。"
+  ))return;
 
   try{
     await accountApi(action,{userId});
-    await loadAccounts();
-    alert("アカウントを"+label+"しました。");
+    await loadAccounts(false);
+    alert("世帯アカウントを"+label+"しました。");
   }catch(e){
     alert("操作エラー："+e.message);
   }
@@ -980,6 +1153,8 @@ window.saveHouseholdAnswer=saveHouseholdAnswer;
 window.bulkCreateParentAccounts=bulkCreateParentAccounts;
 window.loadAccounts=loadAccounts;
 window.changeAccountStatus=changeAccountStatus;
+window.deletePlayer=deletePlayer;
+window.closeAccountModal=closeAccountModal;
 
 el("createEventButton").addEventListener("click",createEvent);
 
@@ -987,6 +1162,7 @@ db.auth.onAuthStateChange((_event,session)=>{
   user=session?.user||null;
   if(user)setTimeout(()=>refresh(),0);
   else{
+    closeAccountModal();
     el("app").classList.add("hidden");
     el("login").classList.remove("hidden");
   }
