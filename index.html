@@ -558,6 +558,53 @@ async function createParentAccount(){
   }
 }
 
+/* 保護者アカウント一括作成 */
+async function bulkCreateParentAccounts(){
+  if(!isAdmin()){
+    alert("管理者ではありません。");
+    return;
+  }
+
+  const password=el("sharedPassword").value;
+
+  if(password.length<8){
+    alert("共通パスワードは8文字以上にしてください。");
+    return;
+  }
+
+  if(!confirm(
+    "現役選手の全世帯を確認し、未作成の世帯だけアカウントを作成します。\n"+
+    "作成済みの小谷家などのアカウントは変更しません。\n\n"+
+    "実行してよろしいですか？"
+  ))return;
+
+  msg("bulkAccountMsg","一括作成中です。画面を閉じずにお待ちください…","small");
+
+  try{
+    const result=await accountApi("bulk_create",{password});
+
+    msg("bulkAccountMsg",
+      "一括作成が完了しました！\n"+
+      "新規作成："+result.created+"世帯\n"+
+      "既存・対象外："+result.skipped+"世帯\n"+
+      "エラー："+result.failed+"世帯",
+      result.failed?"error":"success"
+    );
+
+    el("sharedPassword").value="";
+    await loadAccounts();
+
+    if(result.failed){
+      const errors=result.results
+        .filter(x=>x.status==="error")
+        .map(x=>x.reason);
+      alert("一部エラーがあります。\n"+errors.join("\n"));
+    }
+  }catch(e){
+    msg("bulkAccountMsg","エラー："+e.message,"error");
+  }
+}
+
 /* アカウント一覧 */
 async function loadAccounts(){
   const node=el("accountList");
