@@ -21,7 +21,7 @@ input,select,textarea{width:100%;padding:11px;border:1px solid #cbd5dc;border-ra
 button{border:0;border-radius:8px;background:#17618e;color:white;padding:12px 16px;font-size:15px;font-weight:600;cursor:pointer;margin:5px 3px 5px 0}
 button.secondary{background:#e8eef2;color:#29485b}
 button.danger{background:#a83232}
-button:disabled{opacity:.5}
+button:disabled{opacity:.5;cursor:wait}
 .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .row>*{flex:1}
 .small{font-size:12px;color:#657782}
@@ -41,6 +41,7 @@ button:disabled{opacity:.5}
 .answer-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .notice{background:#fff5dc;padding:10px;border-radius:8px;font-size:13px}
 hr{border:0;border-top:1px solid #eee;margin:14px 0}
+#adminMsg{min-height:20px;margin:8px 0 0}
 </style>
 </head>
 <body>
@@ -96,8 +97,8 @@ hr{border:0;border-top:1px solid #eee;margin:14px 0}
 <button type="button" class="secondary" onclick="clearPlayers()">選択解除</button>
 </div>
 <div id="playerChoices"></div>
-<button type="button" onclick="createEvent()">イベントを作成</button>
-<p id="adminMsg" class="error"></p>
+<button type="button" id="createEventButton">イベントを作成</button>
+<p id="adminMsg" class="error" aria-live="polite">イベント作成の準備ができています。</p>
 </div>
 </section>
 
@@ -125,24 +126,29 @@ let attendance=[];
 let vehicles=[];
 
 function el(id){return document.getElementById(id)}
+
 function msg(id,text,type="error"){
   const node=el(id);
   if(!node)return;
   node.textContent=text;
   node.className=type;
 }
+
 function esc(v){
   return String(v??"").replace(/[&<>"']/g,c=>({
     "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"
   }[c]));
 }
+
 function dateText(v){
   if(!v)return "";
   return new Date(v+"T00:00:00").toLocaleDateString("ja-JP");
 }
+
 function deadlinePassed(ev){
-  return ev.response_deadline && new Date() > new Date(ev.response_deadline);
+  return ev.response_deadline && new Date()>new Date(ev.response_deadline);
 }
+
 function isAdmin(){return !!profile?.is_admin}
 
 async function login(){
@@ -162,6 +168,7 @@ async function login(){
     msg("loginMsg","ログインエラー："+e.message);
   }
 }
+
 async function logout(){
   const {error}=await db.auth.signOut();
   if(error){alert("ログアウトエラー："+error.message);return;}
@@ -169,6 +176,7 @@ async function logout(){
   el("app").classList.add("hidden");
   el("login").classList.remove("hidden");
 }
+
 async function refresh(){
   try{
     const session=await db.auth.getSession();
@@ -178,6 +186,7 @@ async function refresh(){
       el("app").classList.add("hidden");
       return;
     }
+
     const p=await db.from("profiles").select("*")
       .eq("user_id",user.id).maybeSingle();
     if(p.error)throw p.error;
@@ -194,6 +203,7 @@ async function refresh(){
       db.from("attendance_responses").select("*"),
       db.from("vehicle_responses").select("*")
     ]);
+
     for(const r of results){if(r.error)throw r.error;}
     [players,links,events,targets,attendance,vehicles]=results.map(r=>r.data||[]);
 
@@ -204,12 +214,14 @@ async function refresh(){
     el("adminArea").classList.toggle("hidden",!isAdmin());
     renderPlayerChoices();
     renderEvents();
+    msg("adminMsg","イベント作成の準備ができています。","small");
   }catch(e){
     el("login").classList.remove("hidden");
     el("app").classList.add("hidden");
     msg("loginMsg","読み込みエラー："+e.message);
   }
 }
+
 function renderPlayerChoices(){
   const node=el("playerChoices");
   if(!node)return;
@@ -219,35 +231,43 @@ function renderPlayerChoices(){
       ${esc(p.cohort)}期　背番号${esc(p.jersey_number)}　${esc(p.full_name)}
     </label>`).join("");
 }
+
 function selectCohort(cohort){
   document.querySelectorAll(".targetPlayer").forEach(c=>{
     const p=players.find(x=>String(x.id)===c.value);
     if(p)c.checked=String(p.cohort)===cohort;
   });
 }
+
 function selectAllPlayers(){
   document.querySelectorAll(".targetPlayer").forEach(c=>c.checked=true);
 }
+
 function clearPlayers(){
   document.querySelectorAll(".targetPlayer").forEach(c=>c.checked=false);
 }
+
 function myPlayers(){
   if(isAdmin())return players;
   const ids=links.filter(x=>x.household_id===profile.household_id)
     .map(x=>String(x.player_id));
   return players.filter(p=>ids.includes(String(p.id)));
 }
+
 function responseFor(eventId,playerId){
   return attendance.find(a=>a.event_id===eventId&&a.player_id===playerId);
 }
+
 function vehicleFor(eventId){
   return vehicles.find(v=>v.event_id===eventId&&
     v.household_id===profile.household_id);
 }
+
 function targetPlayers(eventId){
   const ids=targets.filter(t=>t.event_id===eventId).map(t=>String(t.player_id));
   return players.filter(p=>ids.includes(String(p.id)));
 }
+
 function eventStatus(ev){
   if(isAdmin())return "";
   const mine=myPlayers();
@@ -260,6 +280,7 @@ function eventStatus(ev){
   });
   return complete?"回答済み":"未回答";
 }
+
 function renderEvents(){
   const node=el("events");
   if(!node)return;
@@ -267,6 +288,7 @@ function renderEvents(){
     node.innerHTML='<p class="small">イベントはまだありません。</p>';
     return;
   }
+
   node.innerHTML=events.map(ev=>{
     const status=eventStatus(ev);
     const isOut=status==="対象外";
@@ -276,6 +298,7 @@ function renderEvents(){
       myPlayers().some(m=>String(m.id)===String(p.id)));
     const locked=deadlinePassed(ev)&&!isAdmin();
     const badge=status?`<span class="status ${isOut?"out":isDone?"done":""}">${status}</span>`:"";
+
     return `<div class="event">
       ${badge}
       <h3>${esc(ev.title)}</h3>
@@ -290,6 +313,7 @@ function renderEvents(){
     </div>`;
   }).join("");
 }
+
 function renderParentAnswers(ev,mine,locked){
   return mine.map(p=>{
     const a=responseFor(ev.id,p.id)||{};
@@ -312,12 +336,14 @@ function renderParentAnswers(ev,mine,locked){
     </div>`;
   }).join("");
 }
+
 function statusOptions(value){
   return `<option value="">未回答</option>
     <option value="参加" ${value==="参加"?"selected":""}>参加</option>
     <option value="欠席" ${value==="欠席"?"selected":""}>欠席</option>
     <option value="未定" ${value==="未定"?"selected":""}>未定</option>`;
 }
+
 function renderVehicle(ev,locked){
   const v=vehicleFor(ev.id)||{};
   return `<hr><strong>配車回答</strong>
@@ -339,12 +365,14 @@ function renderVehicle(ev,locked){
     ${locked?'<p class="small">回答期限を過ぎています。</p>':
       `<button type="button" onclick="saveVehicle('${esc(ev.id)}')">配車を保存</button>`}`;
 }
+
 function toggleCapacity(id){
   const choice=el("v_"+id).value;
   const input=el("c_"+id);
   input.disabled=choice!=="true";
   if(choice!=="true")input.value="";
 }
+
 function renderAdminSummary(ev,target){
   const rows=target.map(p=>{
     const a=responseFor(ev.id,p.id)||{};
@@ -358,108 +386,166 @@ function renderAdminSummary(ev,target){
   }).join("");
   return `<details><summary>回答状況を見る（${target.length}人）</summary>${rows}</details>`;
 }
+
+/* イベント作成 */
 async function createEvent(){
-  msg("adminMsg","");
-  if(!isAdmin()){
-    msg("adminMsg","管理者として認識されていません。");
-    return;
+  const button=el("createEventButton");
+
+  /* 押した瞬間に画面へ反応を出す */
+  msg("adminMsg","ボタンを押しました。入力内容を確認しています…","small");
+
+  if(button){
+    button.disabled=true;
+    button.textContent="作成中…";
   }
-  const title=el("eventTitle").value.trim();
-  const event_date=el("eventDate").value;
-  const location=el("eventLocation").value.trim();
-  const deadline=el("eventDeadline").value;
-  const notes=el("eventNotes").value.trim();
-  const playerIds=[...document.querySelectorAll(".targetPlayer:checked")].map(c=>c.value);
-  if(!title||!event_date||!deadline||playerIds.length===0){
-    msg("adminMsg","イベント名・日付・回答期限・対象選手を入力してください。");
-    return;
-  }
-  const button=document.querySelector('#adminArea button[onclick="createEvent()"]');
-  if(button){button.disabled=true;button.textContent="作成中…";}
+
   try{
+    if(!isAdmin()){
+      throw new Error("管理者として認識されていません。");
+    }
+
+    const title=el("eventTitle").value.trim();
+    const event_date=el("eventDate").value;
+    const location=el("eventLocation").value.trim();
+    const deadline=el("eventDeadline").value;
+    const notes=el("eventNotes").value.trim();
+    const playerIds=[...document.querySelectorAll(".targetPlayer:checked")]
+      .map(c=>c.value);
+
+    if(!title||!event_date||!deadline||playerIds.length===0){
+      throw new Error("イベント名・日付・回答期限・対象選手を入力してください。");
+    }
+
+    const deadlineDate=new Date(deadline);
+    if(Number.isNaN(deadlineDate.getTime())){
+      throw new Error("回答期限の日付を確認してください。");
+    }
+
+    msg("adminMsg","Supabaseにイベントを登録しています…","small");
+
     const created=await db.from("events").insert({
-      title,event_date,location,notes,
-      response_deadline:new Date(deadline).toISOString(),
+      title,
+      event_date,
+      location,
+      notes,
+      response_deadline:deadlineDate.toISOString(),
       created_by:user.id
     }).select("id").single();
+
     if(created.error)throw created.error;
 
     const inserted=await db.from("event_targets").insert(
-      playerIds.map(player_id=>({event_id:created.data.id,player_id}))
+      playerIds.map(player_id=>({
+        event_id:created.data.id,
+        player_id
+      }))
     );
+
     if(inserted.error){
-      throw new Error("イベントは作成されましたが対象選手の登録に失敗しました："+inserted.error.message);
+      throw new Error("イベントは作成されましたが、対象選手の登録に失敗しました："+inserted.error.message);
     }
+
     el("eventTitle").value="";
+    el("eventDate").value="";
     el("eventLocation").value="";
+    el("eventDeadline").value="";
     el("eventNotes").value="";
-    msg("adminMsg","イベントを作成しました。","success");
+    clearPlayers();
+
+    msg("adminMsg","イベントを作成しました！","success");
     await refresh();
+
   }catch(e){
-    msg("adminMsg","作成エラー："+(e.message||JSON.stringify(e)));
+    console.error("イベント作成エラー",e);
+    msg("adminMsg","作成エラー："+(e.message||String(e)),"error");
   }finally{
-    if(button){button.disabled=false;button.textContent="イベントを作成";}
+    if(button){
+      button.disabled=false;
+      button.textContent="イベントを作成";
+    }
   }
 }
+
 async function saveAttendance(eventId,playerId){
   const ev=events.find(e=>e.id===eventId);
   if(!ev||(!isAdmin()&&deadlinePassed(ev))){
     alert("回答期限を過ぎています。");return;
   }
+
   const father=el("f_"+playerId+"_"+eventId).value;
   const mother=el("m_"+playerId+"_"+eventId).value;
   const old=responseFor(eventId,playerId);
   const data={
-    event_id:eventId,player_id:playerId,
-    father_status:father,mother_status:mother,
+    event_id:eventId,
+    player_id:playerId,
+    father_status:father,
+    mother_status:mother,
     updated_at:new Date().toISOString()
   };
+
   const r=old
     ?await db.from("attendance_responses").update(data)
       .eq("event_id",eventId).eq("player_id",playerId)
     :await db.from("attendance_responses").insert(data);
+
   if(r.error){alert("出欠保存エラー："+r.error.message);return;}
   alert("出欠を保存しました。");
   await refresh();
 }
+
 async function saveVehicle(eventId){
   const ev=events.find(e=>e.id===eventId);
   if(!ev||(!isAdmin()&&deadlinePassed(ev))){
     alert("回答期限を過ぎています。");return;
   }
+
   const choice=el("v_"+eventId).value;
   const capacity=el("c_"+eventId).value;
+
   if(choice===""){alert("配車の可・不可を選択してください。");return;}
   if(choice==="true"&&(!capacity||Number(capacity)<1||Number(capacity)>20)){
     alert("配車可能人数を1〜20人で入力してください。");return;
   }
+
   const old=vehicleFor(eventId);
   const data={
-    event_id:eventId,household_id:profile.household_id,
+    event_id:eventId,
+    household_id:profile.household_id,
     is_available:choice==="true",
     capacity:choice==="true"?Number(capacity):null,
     updated_at:new Date().toISOString()
   };
+
   const r=old
     ?await db.from("vehicle_responses").update(data)
       .eq("event_id",eventId).eq("household_id",profile.household_id)
     :await db.from("vehicle_responses").insert(data);
+
   if(r.error){alert("配車保存エラー："+r.error.message);return;}
   alert("配車回答を保存しました。");
   await refresh();
 }
 
+/* ほかの画面ボタン用 */
 window.login=login;
 window.logout=logout;
-window.refresh=refresh;
 window.selectCohort=selectCohort;
 window.selectAllPlayers=selectAllPlayers;
 window.clearPlayers=clearPlayers;
-window.createEvent=createEvent;
 window.toggleCapacity=toggleCapacity;
 window.saveAttendance=saveAttendance;
 window.saveVehicle=saveVehicle;
-window.createEvent = createEvent;
+
+/* イベント作成ボタンには直接クリック処理を登録 */
+const createButton=el("createEventButton");
+if(createButton){
+  createButton.addEventListener("click",function(){
+    createEvent();
+  });
+}else{
+  console.error("イベント作成ボタンが見つかりません。");
+}
+
 db.auth.onAuthStateChange((_event,session)=>{
   user=session?.user||null;
   if(user)setTimeout(()=>refresh(),0);
@@ -468,6 +554,7 @@ db.auth.onAuthStateChange((_event,session)=>{
     el("login").classList.remove("hidden");
   }
 });
+
 refresh();
 </script>
 </body>
