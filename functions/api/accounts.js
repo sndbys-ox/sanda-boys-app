@@ -339,7 +339,7 @@ export async function onRequest(context) {
           results.push({
             household_id: householdId,
             status: "error",
-            reason: e.message
+            reason: String(e.message || e)
           });
         }
       }
