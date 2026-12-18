@@ -6,14 +6,14 @@ const json = (data, status = 200) =>
     status,
     headers: {
       "Content-Type": "application/json; charset=utf-8",
-      "Access-Control-Allow-Origin": "*",
+      "Access-Control-Allow-Origin": "https://sanda-boys-app.pages.dev",
       "Access-Control-Allow-Headers": "authorization, apikey, content-type",
-      "Access-Control-Allow-Methods": "GET, POST, OPTIONS"
+      "Access-Control-Allow-Methods": "POST, OPTIONS"
     }
   });
 
 async function api(path, key, options = {}) {
-  const response = await fetch(`${SUPABASE_URL}${path}`, {
+  const response = await fetch(SUPABASE_URL + path, {
     ...options,
     headers: {
       apikey: key,
@@ -25,65 +25,102 @@ async function api(path, key, options = {}) {
 
   const body = await response.text();
   let data = null;
-  try { data = body ? JSON.parse(body) : null; } catch {}
+  try {
+    data = body ? JSON.parse(body) : null;
+  } catch {}
+
   if (!response.ok) {
     throw new Error(data?.message || data?.msg || body || "Supabase error");
   }
   return data;
 }
 
+async function getUsers(secret) {
+  const result = await api(
+    "/auth/v1/admin/users?page=1&per_page=1000",
+    secret
+  );
+  return result.users || [];
+}
+
+function isBanned(user) {
+  return !!user.banned_until &&
+    new Date(user.banned_until).getTime() > Date.now();
+}
+
 export async function onRequest(context) {
   const { request, env } = context;
 
   if (request.method === "OPTIONS") {
-    return new Response(null, { status: 204 });
+    return new Response(null, {
+      status: 204,
+      headers: {
+        "Access-Control-Allow-Origin": "https://sanda-boys-app.pages.dev",
+        "Access-Control-Allow-Headers": "authorization, apikey, content-type",
+        "Access-Control-Allow-Methods": "POST, OPTIONS"
+      }
+    });
+  }
+
+  if (request.method !== "POST") {
+    return json({ error: "POSTで送信してください" }, 405);
   }
 
   const secret = env.SUPABASE_SECRET_KEY;
-  if (!secret) return json({ error: "サーバー設定が不足しています" }, 500);
+  const publishable = env.SUPABASE_PUBLISHABLE_KEY;
+
+  if (!secret || !publishable) {
+    return json({ error: "サーバー設定が不足しています" }, 500);
+  }
 
   try {
-    const body = request.method === "POST"
-      ? await request.json()
-      : {};
-
+    const body = await request.json();
     const action = body.action;
 
-    // ログインIDから内部メールアドレスを解決
+    // ログインIDからメールアドレスを調べる
     if (action === "resolve") {
       const loginId = String(body.loginId || "").trim().toLowerCase();
+
       if (!/^sanda\.\d{1,3}$/.test(loginId)) {
         return json({ error: "ログインIDを確認してください" }, 400);
       }
 
-      const users = await api(
-        "/auth/v1/admin/users?page=1&per_page=1000",
-        secret
+      const users = await getUsers(secret);
+      const found = users.find(u =>
+        (u.user_metadata?.login_ids || []).includes(loginId) &&
+        !isBanned(u)
       );
 
-      const user = (users.users || []).find(u =>
-        (u.user_metadata?.login_ids || []).includes(loginId)
-        && !u.banned_until
-      );
+      if (!found) {
+        return json({ error: "アカウントが見つからないか停止中です" }, 404);
+      }
 
-      if (!user) return json({ error: "アカウントが見つかりません" }, 404);
-      return json({ email: user.email });
+      return json({ email: found.email });
     }
 
-    // ここから先は管理者のみ
+    // 管理者のログイン確認
     const authHeader = request.headers.get("Authorization") || "";
     const token = authHeader.replace(/^Bearer\s+/i, "");
-    if (!token) return json({ error: "ログインが必要です" }, 401);
 
-    const currentUser = await fetch(`${SUPABASE_URL}/auth/v1/user`, {
-      headers: {
-        apikey: env.SUPABASE_PUBLISHABLE_KEY || "",
-        Authorization: `Bearer ${token}`
+    if (!token) {
+      return json({ error: "ログインが必要です" }, 401);
+    }
+
+    const currentResponse = await fetch(
+      `${SUPABASE_URL}/auth/v1/user`,
+      {
+        headers: {
+          apikey: publishable,
+          Authorization: `Bearer ${token}`
+        }
       }
-    });
+    );
 
-    if (!currentUser.ok) return json({ error: "ログインを確認できません" }, 401);
-    const current = await currentUser.json();
+    if (!currentResponse.ok) {
+      return json({ error: "ログインを確認できません" }, 401);
+    }
+
+    const current = await currentResponse.json();
 
     const profiles = await api(
       `/rest/v1/profiles?user_id=eq.${encodeURIComponent(current.id)}&select=is_admin`,
@@ -94,31 +131,43 @@ export async function onRequest(context) {
       return json({ error: "管理者権限がありません" }, 403);
     }
 
+    const users = await getUsers(secret);
+
     // アカウント一覧
     if (action === "list") {
-      const users = await api(
-        "/auth/v1/admin/users?page=1&per_page=1000",
-        secret
-      );
+      const accounts = [];
 
-      const accounts = (users.users || [])
-        .filter(u => (u.user_metadata?.login_ids || []).length)
-        .map(u => ({
-          login_ids: u.user_metadata.login_ids,
-          active: !u.banned_until,
-          user_id: u.id
-        }));
+      for (const u of users) {
+        const ids = u.user_metadata?.login_ids || [];
+        if (!ids.length) continue;
+
+        const p = await api(
+          `/rest/v1/profiles?user_id=eq.${u.id}&select=household_id`,
+          secret
+        );
+
+        accounts.push({
+          user_id: u.id,
+          login_ids: ids,
+          active: !isBanned(u),
+          household_id: p?.[0]?.household_id || null
+        });
+      }
 
       return json({ accounts });
     }
 
-    // アカウント作成
+    // アカウント作成・既存世帯の更新
     if (action === "create") {
       const jersey = String(body.jersey || "").trim();
       const password = String(body.password || "");
 
-      if (!/^\d{1,3}$/.test(jersey) || password.length < 8) {
-        return json({ error: "背番号または共通パスワードを確認してください（8文字以上）" }, 400);
+      if (!/^\d{1,3}$/.test(jersey)) {
+        return json({ error: "背番号を確認してください" }, 400);
+      }
+
+      if (password.length < 8) {
+        return json({ error: "共通パスワードは8文字以上にしてください" }, 400);
       }
 
       const players = await api(
@@ -126,14 +175,19 @@ export async function onRequest(context) {
         secret
       );
 
-      if (!players.length) return json({ error: "選手が見つかりません" }, 404);
+      if (!players.length) {
+        return json({ error: "選手が見つかりません" }, 404);
+      }
 
       const links = await api(
         `/rest/v1/player_households?player_id=eq.${players[0].id}&select=household_id`,
         secret
       );
 
-      if (!links.length) return json({ error: "世帯情報がありません" }, 404);
+      if (!links.length) {
+        return json({ error: "世帯情報がありません" }, 404);
+      }
+
       const householdId = links[0].household_id;
 
       const siblings = await api(
@@ -142,26 +196,71 @@ export async function onRequest(context) {
       );
 
       const siblingIds = siblings.map(x => x.player_id);
+
+      if (!siblingIds.length) {
+        return json({ error: "世帯の選手情報がありません" }, 404);
+      }
+
       const allPlayers = await api(
         `/rest/v1/players?id=in.(${siblingIds.join(",")})&select=jersey_number`,
         secret
       );
 
       const loginIds = allPlayers.map(p =>
-        `sanda.${String(p.jersey_number).padStart(2, "0")}`
+        `sanda.${String(p.jersey_number)}`
       );
 
+      // 既存の同一世帯アカウントを探す
+      const existingProfile = await api(
+        `/rest/v1/profiles?household_id=eq.${householdId}&select=user_id`,
+        secret
+      );
+
+      if (existingProfile.length) {
+        const existingUser = users.find(
+          u => u.id === existingProfile[0].user_id
+        );
+
+        if (!existingUser) {
+          return json({ error: "既存アカウントを確認できません" }, 500);
+        }
+
+        await api(
+          `/auth/v1/admin/users/${existingUser.id}`,
+          secret,
+          {
+            method: "PUT",
+            body: JSON.stringify({
+              password,
+              ban_duration: "none",
+              user_metadata: { login_ids: loginIds }
+            })
+          }
+        );
+
+        return json({
+          success: true,
+          updated: true,
+          login_ids: loginIds
+        });
+      }
+
+      // 新しい世帯アカウントを作成
       const email = `household-${householdId}@example.com`;
 
-      const created = await api("/auth/v1/admin/users", secret, {
-        method: "POST",
-        body: JSON.stringify({
-          email,
-          password,
-          email_confirm: true,
-          user_metadata: { login_ids: loginIds }
-        })
-      });
+      const created = await api(
+        "/auth/v1/admin/users",
+        secret,
+        {
+          method: "POST",
+          body: JSON.stringify({
+            email,
+            password,
+            email_confirm: true,
+            user_metadata: { login_ids: loginIds }
+          })
+        }
+      );
 
       try {
         await api("/rest/v1/profiles", secret, {
@@ -174,26 +273,51 @@ export async function onRequest(context) {
           })
         });
       } catch (e) {
-        await api(`/auth/v1/admin/users/${created.id}`, secret, {
-          method: "DELETE"
-        });
+        await api(
+          `/auth/v1/admin/users/${created.id}`,
+          secret,
+          { method: "DELETE" }
+        );
         throw e;
       }
 
-      return json({ success: true, login_ids: loginIds });
+      return json({
+        success: true,
+        login_ids: loginIds
+      });
     }
 
-    // アカウント停止
-    if (action === "disable") {
+    // アカウント停止・再開
+    if (action === "disable" || action === "enable") {
       const userId = String(body.userId || "");
+
       if (!/^[0-9a-f-]{36}$/i.test(userId)) {
         return json({ error: "アカウント情報が不正です" }, 400);
       }
 
-      await api(`/auth/v1/admin/users/${userId}`, secret, {
-        method: "PUT",
-        body: JSON.stringify({ ban_duration: "876000h" })
-      });
+      const targetProfile = await api(
+        `/rest/v1/profiles?user_id=eq.${userId}&select=user_id,household_id,is_admin`,
+        secret
+      );
+
+      if (
+        !targetProfile.length ||
+        !targetProfile[0].household_id ||
+        targetProfile[0].is_admin
+      ) {
+        return json({ error: "停止・再開できないアカウントです" }, 400);
+      }
+
+      await api(
+        `/auth/v1/admin/users/${userId}`,
+        secret,
+        {
+          method: "PUT",
+          body: JSON.stringify({
+            ban_duration: action === "disable" ? "876000h" : "none"
+          })
+        }
+      );
 
       return json({ success: true });
     }
@@ -201,6 +325,8 @@ export async function onRequest(context) {
     return json({ error: "操作が指定されていません" }, 400);
 
   } catch (error) {
-    return json({ error: error.message || "処理に失敗しました" }, 500);
+    return json({
+      error: error.message || "処理に失敗しました"
+    }, 500);
   }
 }
