@@ -459,7 +459,7 @@ window.createEvent=createEvent;
 window.toggleCapacity=toggleCapacity;
 window.saveAttendance=saveAttendance;
 window.saveVehicle=saveVehicle;
-
+window.createEvent = createEvent;
 db.auth.onAuthStateChange((_event,session)=>{
   user=session?.user||null;
   if(user)setTimeout(()=>refresh(),0);
