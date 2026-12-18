@@ -561,7 +561,7 @@ async function createParentAccount(){
   }
 }
 
-/* 保護者アカウント一括作成 */
+/* 保護者アカウント一括作成：1世帯ずつ順番に処理 */
 async function bulkCreateParentAccounts(){
   const button=el("bulkCreateButton");
   const details=el("bulkAccountDetails");
@@ -588,24 +588,67 @@ async function bulkCreateParentAccounts(){
   button.textContent="一括作成中…";
   details.classList.add("hidden");
   details.textContent="";
-  msg("bulkAccountMsg","一括作成中です。画面を閉じずにお待ちください…","small");
+
+  let offset=0;
+  let created=0;
+  let skipped=0;
+  let failed=0;
+  let total=0;
+  const errors=[];
 
   try{
-    const result=await accountApi("bulk_create",{password});
+    while(true){
+      msg(
+        "bulkAccountMsg",
+        "一括作成中です…\n"+
+        "処理済み："+offset+"世帯"+
+        (total?"／全"+total+"世帯":""),
+        "small"
+      );
 
-    msg("bulkAccountMsg",
+      const result=await accountApi("bulk_create",{
+        password,
+        offset
+      });
+
+      created+=Number(result.created||0);
+      skipped+=Number(result.skipped||0);
+      failed+=Number(result.failed||0);
+      total=Number(result.total||total);
+
+      (result.results||[]).forEach(item=>{
+        if(item.status==="error"){
+          errors.push(
+            "世帯ID："+(item.household_id??"不明")+
+            "\n理由："+(item.reason||"原因不明")
+          );
+        }
+      });
+
+      if(result.done){
+        break;
+      }
+
+      const nextOffset=Number(result.nextOffset);
+
+      if(!Number.isFinite(nextOffset)||nextOffset<=offset){
+        throw new Error("処理位置が正しく更新されませんでした。現在位置："+offset);
+      }
+
+      offset=nextOffset;
+    }
+
+    msg(
+      "bulkAccountMsg",
       "一括作成が完了しました！\n"+
-      "新規作成："+result.created+"世帯\n"+
-      "既存・対象外："+result.skipped+"世帯\n"+
-      "エラー："+result.failed+"世帯",
-      result.failed?"error":"success"
+      "対象世帯："+total+"世帯\n"+
+      "新規作成："+created+"世帯\n"+
+      "既存・対象外："+skipped+"世帯\n"+
+      "エラー："+failed+"世帯",
+      failed?"error":"success"
     );
 
-    if(result.failed){
-      const errors=(result.results||[])
-        .filter(x=>x.status==="error")
-        .map(x=>"世帯ID："+x.household_id+"\n理由："+x.reason);
-
+    if(errors.length){
       details.textContent="【失敗した世帯の詳細】\n\n"+errors.join("\n\n");
       details.classList.remove("hidden");
     }else{
@@ -616,7 +659,16 @@ async function bulkCreateParentAccounts(){
     await loadAccounts();
 
   }catch(e){
-    msg("bulkAccountMsg","一括作成エラー："+e.message,"error");
+    msg(
+      "bulkAccountMsg",
+      "一括作成を中断しました。\n"+
+      "新規作成："+created+"世帯\n"+
+      "既存・対象外："+skipped+"世帯\n"+
+      "エラー："+failed+"世帯\n"+
+      "理由："+e.message+
+      "\nもう一度実行すると、作成済み世帯はスキップされます。",
+      "error"
+    );
   }finally{
     button.disabled=false;
     button.textContent="残りの保護者アカウントを一括作成";
