@@ -1,4 +1,3 @@
-
 <!DOCTYPE html>
 <html lang="ja">
 <head>
@@ -142,11 +141,40 @@ details summary{cursor:pointer;font-weight:600;padding:7px 0}
   font-size:15px;
   font-weight:700;
 }
+
+/* 過去イベント全体の折りたたみ */
+.past-events-group{
+  margin:14px 0 20px;
+  border:1px solid #cfdbe3;
+  border-radius:10px;
+  overflow:hidden;
+  background:#fafbfc;
+}
+.past-events-group>summary{
+  list-style:none;
+  cursor:pointer;
+  padding:14px;
+  background:#dfeaf1;
+  color:#174b70;
+  font-size:16px;
+  font-weight:700;
+}
+.past-events-group>summary::-webkit-details-marker{display:none}
+.past-events-group>summary::after{
+  content:"＋";
+  float:right;
+  font-size:19px;
+}
+.past-events-group[open]>summary::after{content:"－"}
+.past-events-content{padding:1px 12px 10px}
+
+/* 過去イベントの月ごとの折りたたみ */
 .event-month.past{
   border:1px solid #dce3e8;
   border-radius:10px;
   overflow:hidden;
-  background:#fafbfc;
+  background:white;
+  margin:12px 0;
 }
 .event-month.past summary{
   list-style:none;
@@ -166,7 +194,40 @@ details summary{cursor:pointer;font-weight:600;padding:7px 0}
 .event-month.past[open] summary::after{content:"－"}
 .event-month-count{font-size:12px;font-weight:500;color:#657782;margin-left:auto}
 .event-month-content{padding:1px 12px 8px}
-.event-month-content .event:first-child{margin-top:12px}
+
+/* 過去イベントの個別詳細折りたたみ */
+.past-event-detail{
+  border:1px solid #dce3e8;
+  border-radius:9px;
+  margin:10px 0;
+  background:#fff;
+  overflow:hidden;
+}
+.past-event-detail>summary{
+  list-style:none;
+  cursor:pointer;
+  padding:12px;
+  display:flex;
+  align-items:center;
+  flex-wrap:wrap;
+  gap:7px;
+  background:#f7f9fa;
+  font-weight:600;
+}
+.past-event-detail>summary::-webkit-details-marker{display:none}
+.past-event-detail>summary::after{
+  content:"＋";
+  margin-left:auto;
+  color:#174b70;
+  font-size:18px;
+}
+.past-event-detail[open]>summary::after{content:"－"}
+.past-event-title{color:#263238}
+.past-event-date{font-size:12px;color:#657782;font-weight:500}
+.past-event-content{padding:1px 10px 8px}
+.past-event-content .event{margin:8px 0}
+.past-event-content .event h3,
+.past-event-content .event .event-date{display:none}
 
 @media(max-width:600px){
   .modal-panel{padding:12px;max-height:94vh}
@@ -181,7 +242,6 @@ details summary{cursor:pointer;font-weight:600;padding:7px 0}
 </header>
 <main>
 
-<!-- ログイン状態の確認中にログイン画面が一瞬見えるのを防ぐ -->
 <section id="authLoading" class="card">
   <p style="text-align:center;margin:8px 0">ログイン状態を確認しています…</p>
 </section>
@@ -338,7 +398,6 @@ details summary{cursor:pointer;font-weight:600;padding:7px 0}
 </div>
 </div>
 
-<!-- イベント編集モーダル -->
 <div id="eventEditModal" class="modal-backdrop hidden" onclick="closeEventEditor(event)">
 <div class="modal-panel" role="dialog" aria-modal="true">
 <div class="modal-header">
@@ -838,7 +897,15 @@ function renderParentPublicResults(ev){
   `;
 }
 
-/* イベント一覧：過去の月を自動で折りたたむ */
+/* 日付を日本時間の年月日で取得 */
+function localDateString(date=new Date()){
+  const year=date.getFullYear();
+  const month=String(date.getMonth()+1).padStart(2,"0");
+  const day=String(date.getDate()).padStart(2,"0");
+  return `${year}-${month}-${day}`;
+}
+
+/* イベント一覧：実施日の翌日から過去イベントへ */
 function renderEvents(){
   const node=el("events");if(!node)return;
   if(!events.length){
@@ -846,43 +913,111 @@ function renderEvents(){
     return;
   }
 
-  const now=new Date();
-  const currentMonth=now.getFullYear()+"-"+String(now.getMonth()+1).padStart(2,"0");
-  const grouped=new Map();
+  const today=localDateString();
+  const pastEvents=[];
+  const upcomingEvents=[];
+  const pastGrouped=new Map();
+  const upcomingGrouped=new Map();
 
   events.forEach(ev=>{
-    const month=String(ev.event_date||"").slice(0,7);
-    if(!month)return;
-    if(!grouped.has(month))grouped.set(month,[]);
-    grouped.get(month).push(ev);
+    const eventDate=String(ev.event_date||"").slice(0,10);
+    if(!eventDate)return;
+
+    if(eventDate<today){
+      pastEvents.push(ev);
+    }else{
+      upcomingEvents.push(ev);
+    }
   });
 
-  const months=[...grouped.keys()].sort();
-  node.innerHTML=months.map(month=>{
-    const monthEvents=grouped.get(month);
+  pastEvents.forEach(ev=>{
+    const month=String(ev.event_date).slice(0,7);
+    if(!pastGrouped.has(month))pastGrouped.set(month,[]);
+    pastGrouped.get(month).push(ev);
+  });
+
+  upcomingEvents.forEach(ev=>{
+    const month=String(ev.event_date).slice(0,7);
+    if(!upcomingGrouped.has(month))upcomingGrouped.set(month,[]);
+    upcomingGrouped.get(month).push(ev);
+  });
+
+  const monthLabel=month=>{
     const [year,monthNumber]=month.split("-");
-    const monthLabel=Number(year)+"年"+Number(monthNumber)+"月";
-    const count=monthEvents.length;
-    const cards=monthEvents.map(renderEventCard).join("");
+    return Number(year)+"年"+Number(monthNumber)+"月";
+  };
 
-    if(month<currentMonth){
-      return `<details class="event-month past">
-        <summary>
-          ${monthLabel}
-          <span class="event-month-count">${count}件</span>
-        </summary>
-        <div class="event-month-content">${cards}</div>
-      </details>`;
-    }
+  /* 過去イベント：月ごと、さらにイベントごとに折りたたむ */
+  let pastHtml="";
+  if(pastEvents.length){
+    const pastMonths=[...pastGrouped.keys()].sort((a,b)=>b.localeCompare(a));
 
-    return `<section class="event-month">
-      <h3 class="event-month-title">
-        ${monthLabel}
-        <span class="event-month-count">${count}件</span>
-      </h3>
-      ${cards}
-    </section>`;
+    const pastMonthHtml=pastMonths.map(month=>{
+      const monthEvents=pastGrouped.get(month)
+        .sort((a,b)=>String(b.event_date).localeCompare(String(a.event_date)));
+
+      const eventHtml=monthEvents.map(ev=>{
+        const status=eventStatus(ev);
+        const statusBadge=status
+          ?`<span class="status ${status==="回答済み"?"done":status==="対象外"?"out":""}">${status}</span>`
+          :"";
+
+        return `
+          <details class="past-event-detail">
+            <summary>
+              ${statusBadge}
+              <span class="past-event-title">${esc(ev.title)}</span>
+              <span class="past-event-date">${esc(dateText(ev.event_date))}</span>
+            </summary>
+            <div class="past-event-content">
+              ${renderEventCard(ev)}
+            </div>
+          </details>
+        `;
+      }).join("");
+
+      return `
+        <details class="event-month past">
+          <summary>
+            ${monthLabel(month)}
+            <span class="event-month-count">${monthEvents.length}件</span>
+          </summary>
+          <div class="event-month-content">${eventHtml}</div>
+        </details>
+      `;
+    }).join("");
+
+    pastHtml=`
+      <details class="past-events-group">
+        <summary>過去のイベント <span class="event-month-count">${pastEvents.length}件</span></summary>
+        <div class="past-events-content">${pastMonthHtml}</div>
+      </details>
+    `;
+  }
+
+  /* 今日以降のイベント：これまでどおり月ごとに表示 */
+  const upcomingMonths=[...upcomingGrouped.keys()].sort();
+
+  const upcomingHtml=upcomingMonths.map(month=>{
+    const monthEvents=upcomingGrouped.get(month)
+      .sort((a,b)=>String(a.event_date).localeCompare(String(b.event_date)));
+
+    return `
+      <section class="event-month">
+        <h3 class="event-month-title">
+          ${monthLabel(month)}
+          <span class="event-month-count">${monthEvents.length}件</span>
+        </h3>
+        ${monthEvents.map(renderEventCard).join("")}
+      </section>
+    `;
   }).join("");
+
+  node.innerHTML=pastHtml+upcomingHtml;
+
+  if(!pastHtml&&!upcomingHtml){
+    node.innerHTML='<p class="small">イベントはまだありません。</p>';
+  }
 }
 
 /* イベント編集 */
