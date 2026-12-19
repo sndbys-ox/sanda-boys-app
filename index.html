@@ -1305,9 +1305,9 @@ async function saveCoachAnswer(eventId){
   try{
     const attendanceStatus=el("coachAttendance_"+eventId).value;
 
-    /* 欠席なら移動方法は空文字。それ以外は選択必須 */
+    /* 欠席なら移動方法はNULL。それ以外は選択必須 */
     const travelMode=attendanceStatus==="欠席"
-      ?""
+      ?null
       :el("coachTravel_"+eventId).value;
 
     const comment=el("coachComment_"+eventId).value.trim();
