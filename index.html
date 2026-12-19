@@ -538,9 +538,60 @@ function renderEvents(){
       <div>${esc(ev.location||"")}</div>
       ${ev.notes?`<p>${esc(ev.notes)}</p>`:""}
       <p class="small">回答期限：${esc(ev.response_deadline?new Date(ev.response_deadline).toLocaleString("ja-JP"):"未設定")}</p>
-      ${isAdmin()?renderAdminSummary(ev,target):isOut?'<p class="small">このイベントはご家庭の対象選手がいません。</p>':renderParentAnswers(ev,mine,locked)+renderPublicHouseholdAnswers(ev)}
+      ${isAdmin()?renderAdminSummary(ev,target)+`<button type="button" class="danger" id="deleteEvent_${esc(ev.id)}" onclick="deleteEvent('${esc(ev.id)}')">このイベントを削除</button>`:isOut?'<p class="small">このイベントはご家庭の対象選手がいません。</p>':renderParentAnswers(ev,mine,locked)+renderPublicHouseholdAnswers(ev)}
     </div>`;
   }).join("");
+}
+
+/* イベントと関連データをまとめて削除（管理者専用） */
+async function deleteEvent(eventId){
+  if(!isAdmin()){
+    alert("管理者のみ操作できます。");
+    return;
+  }
+
+  const ev=events.find(e=>String(e.id)===String(eventId));
+
+  if(!ev){
+    alert("イベントが見つかりません。画面を更新してください。");
+    return;
+  }
+
+  const confirmed=confirm(
+    "「"+ev.title+"」を削除しますか？\n\n"+
+    "このイベントに関する以下のデータもすべて削除されます。\n"+
+    "・対象選手\n"+
+    "・保護者の出欠回答\n"+
+    "・配車回答、コメント\n"+
+    "・指導者の回答\n\n"+
+    "選手情報、世帯アカウント、ほかのイベントには影響しません。\n\n"+
+    "削除したデータは元に戻せません。\n"+
+    "本当に削除しますか？"
+  );
+
+  if(!confirmed)return;
+
+  const button=el("deleteEvent_"+eventId);
+
+  if(button){
+    button.disabled=true;
+    button.textContent="削除中…";
+  }
+
+  try{
+    await accountApi("delete_event",{eventId});
+
+    alert("イベントと関連する回答データを削除しました。");
+    await refresh();
+
+  }catch(e){
+    alert("イベント削除エラー："+e.message);
+
+    if(button){
+      button.disabled=false;
+      button.textContent="このイベントを削除";
+    }
+  }
 }
 
 function statusOptions(value){
@@ -983,6 +1034,7 @@ window.loadAccounts=loadAccounts;window.changeAccountStatus=changeAccountStatus;
 window.deletePlayer=deletePlayer;window.closeAccountModal=closeAccountModal;
 window.createManager=createManager;window.registerCoach=registerCoach;
 window.changeCoachStatus=changeCoachStatus;window.loadCoaches=loadCoaches;
+window.deleteEvent=deleteEvent;
 
 el("createEventButton").addEventListener("click",createEvent);
 
