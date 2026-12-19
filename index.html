@@ -78,6 +78,11 @@ details summary{cursor:pointer;font-weight:600;padding:7px 0}
 .modal-header h2{margin:0}
 .modal-close{background:#e8eef2;color:#29485b;padding:8px 13px;margin:0}
 .account-note{font-size:12px;color:#657782;margin:10px 0}
+.public-answers{border-top:2px solid #dce3e8;margin-top:16px;padding-top:12px}
+.public-answers h4{margin:0 0 8px;color:#174b70}
+.public-household{border:1px solid #e1e6ea;border-radius:8px;padding:10px;margin:9px 0;font-size:13px}
+.public-household strong{display:block;margin-bottom:6px}
+.public-household .comment-box{margin-top:8px}
 @media(max-width:600px){.modal-panel{padding:12px;max-height:94vh}.modal-header{top:-12px}}
 </style>
 </head>
@@ -293,13 +298,11 @@ async function login(){
       email=result.email;
     }
 
-    // 認証イベントによる重複読み込みを防止
     authTransitioning=true;
 
     const {error}=await db.auth.signInWithPassword({email,password});
     if(error)throw error;
 
-    // ログインしたアカウントの状態でページを再読み込み
     window.location.reload();
 
   }catch(e){
@@ -311,7 +314,6 @@ async function login(){
 /* ログアウト */
 async function logout(){
   closeAccountModal();
-
   authTransitioning=true;
 
   const {error}=await db.auth.signOut();
@@ -322,7 +324,6 @@ async function logout(){
     return;
   }
 
-  // 前の利用者の表示や入力状態を残さない
   window.location.reload();
 }
 
@@ -507,6 +508,8 @@ function coachResponseFor(eventId,coachId){
 function coachIsComplete(r){
   return !!(r&&r.attendance_status&&r.travel_mode);
 }
+
+/* イベント一覧 */
 function renderEvents(){
   const node=el("events");if(!node)return;
   if(!events.length){node.innerHTML='<p class="small">イベントはまだありません。</p>';return;}
@@ -524,21 +527,24 @@ function renderEvents(){
       <div>${esc(ev.location||"")}</div>
       ${ev.notes?`<p>${esc(ev.notes)}</p>`:""}
       <p class="small">回答期限：${esc(ev.response_deadline?new Date(ev.response_deadline).toLocaleString("ja-JP"):"未設定")}</p>
-      ${isAdmin()?renderAdminSummary(ev,target):isOut?'<p class="small">このイベントはご家庭の対象選手がいません。</p>':renderParentAnswers(ev,mine,locked)}
+      ${isAdmin()?renderAdminSummary(ev,target):isOut?'<p class="small">このイベントはご家庭の対象選手がいません。</p>':renderParentAnswers(ev,mine,locked)+renderPublicHouseholdAnswers(ev)}
     </div>`;
   }).join("");
 }
+
 function statusOptions(value){
   return `<option value="">未回答</option>
     <option value="参加" ${value==="参加"?"selected":""}>参加</option>
     <option value="欠席" ${value==="欠席"?"selected":""}>欠席</option>
     <option value="未定" ${value==="未定"?"selected":""}>未定</option>`;
 }
+
+/* 自分の家庭の回答欄 */
 function renderParentAnswers(ev,mine,locked){
   const v=vehicleFor(ev.id)||{};
   const first=mine[0],a=first?responseFor(ev.id,first.id)||{}:{};
   return `<div class="person">
-    <strong>保護者の出欠</strong>
+    <strong>自分の家庭の回答</strong>
     <div class="small">対象選手：${mine.map(p=>esc(p.full_name)).join("・")}</div>
     <div class="answer-grid">
       <div><label>父</label><select id="father_${esc(ev.id)}" ${locked?"disabled":""}>${statusOptions(a.father_status)}</select></div>
@@ -558,6 +564,67 @@ function renderParentAnswers(ev,mine,locked){
     ${locked?'<p class="small">回答期限を過ぎています。</p>':`<button type="button" id="save_${esc(ev.id)}" onclick="saveHouseholdAnswer('${esc(ev.id)}')">回答をまとめて保存</button>`}
   </div>`;
 }
+
+/* 全家庭の回答一覧（保護者向け・閲覧専用） */
+function renderPublicHouseholdAnswers(ev){
+  const households=targetHouseholds(ev.id);
+
+  if(!households.length){
+    return `<div class="public-answers"><h4>みんなの回答</h4><p class="small">対象世帯はありません。</p></div>`;
+  }
+
+  const rows=households.map(h=>{
+    const names=h.players
+      .map(p=>`${p.cohort}期 ${p.full_name}`)
+      .join("・");
+
+    const a=responseFor(ev.id,h.players[0].id)||{};
+    const v=vehicles.find(x=>
+      x.event_id===ev.id&&String(x.household_id)===String(h.household_id)
+    );
+
+    const complete=!!(
+      a.father_status&&
+      a.mother_status&&
+      v&&typeof v.is_available==="boolean"
+    );
+
+    const attendanceText=a.father_status&&a.mother_status
+      ?`父：${a.father_status} ／ 母：${a.mother_status}`
+      :"父：未回答 ／ 母：未回答";
+
+    const vehicleText=!v
+      ?"未回答"
+      :v.is_available
+        ?`可能（乗車可能人数：${v.capacity!=null?esc(v.capacity)+"人":"未入力"}）`
+        :"不可";
+
+    const siblingText=v
+      ?`${esc(v.sibling_count??0)}人`
+      :"未回答";
+
+    const commentHtml=v&&v.comment&&v.comment.trim()
+      ?`<div class="comment-box"><strong>コメント</strong><div>${esc(v.comment)}</div></div>`
+      :`<div class="small">コメント：なし</div>`;
+
+    return `<div class="public-household">
+      <strong>${esc(names)}
+        <span class="status ${complete?"done":""}">${complete?"回答済み":"未回答"}</span>
+      </strong>
+      <div>${attendanceText}</div>
+      <div>配車：${vehicleText}</div>
+      <div>兄弟姉妹：${siblingText}</div>
+      ${commentHtml}
+    </div>`;
+  }).join("");
+
+  return `<div class="public-answers">
+    <h4>みんなの回答</h4>
+    <p class="small">全家庭の回答を確認できます。他の家庭の回答は閲覧のみです。</p>
+    ${rows}
+  </div>`;
+}
+
 function renderCoachEvent(ev){
   const r=coachResponseFor(ev.id,coach.id)||{};
   const done=coachIsComplete(r),locked=deadlinePassed(ev);
