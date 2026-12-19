@@ -85,6 +85,53 @@ details summary{cursor:pointer;font-weight:600;padding:7px 0}
 .public-household .comment-box{margin-top:8px}
 .edit-player-list{max-height:360px;overflow-y:auto;border:1px solid #e1e6ea;border-radius:8px;padding:5px;margin-top:8px}
 .edit-help{background:#eef5f9;border-radius:8px;padding:10px;font-size:13px;color:#36566b;margin:10px 0}
+
+/* 月ごとのイベント表示 */
+.event-month{margin:14px 0 20px}
+.event-month-title{
+  margin:0;
+  padding:12px 14px;
+  background:#eaf0f4;
+  border-radius:9px;
+  color:#174b70;
+  font-size:15px;
+  font-weight:700;
+}
+.event-month.past{
+  border:1px solid #dce3e8;
+  border-radius:10px;
+  overflow:hidden;
+  background:#fafbfc;
+}
+.event-month.past summary{
+  list-style:none;
+  cursor:pointer;
+  padding:13px 14px;
+  background:#eaf0f4;
+  color:#174b70;
+  font-size:15px;
+  font-weight:700;
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:10px;
+}
+.event-month.past summary::-webkit-details-marker{display:none}
+.event-month.past summary::after{
+  content:"＋";
+  font-size:18px;
+  font-weight:700;
+}
+.event-month.past[open] summary::after{content:"－"}
+.event-month-count{
+  font-size:12px;
+  font-weight:500;
+  color:#657782;
+  margin-left:auto;
+}
+.event-month-content{padding:1px 12px 8px}
+.event-month-content .event:first-child{margin-top:12px}
+
 @media(max-width:600px){.modal-panel{padding:12px;max-height:94vh}.modal-header{top:-12px}}
 </style>
 </head>
@@ -570,29 +617,80 @@ function coachIsComplete(r){
   return !!(r&&r.attendance_status&&r.travel_mode);
 }
 
-/* イベント一覧 */
+/* イベントカード */
+function renderEventCard(ev){
+  if(isCoach())return renderCoachEvent(ev);
+
+  const status=eventStatus(ev);
+  const isOut=status==="対象外",isDone=status==="回答済み";
+  const target=targetPlayers(ev.id);
+  const mine=isAdmin()?target:target.filter(p=>myPlayers().some(m=>String(m.id)===String(p.id)));
+  const locked=deadlinePassed(ev)&&!isAdmin();
+  const badge=status?`<span class="status ${isOut?"out":isDone?"done":""}">${status}</span>`:"";
+
+  return `<div class="event">${badge}
+    <h3>${esc(ev.title)}</h3>
+    <div class="event-date">${esc(dateText(ev.event_date))}</div>
+    <div>${esc(ev.location||"")}</div>
+    ${ev.notes?`<p>${esc(ev.notes)}</p>`:""}
+    <p class="small">回答期限：${esc(ev.response_deadline?new Date(ev.response_deadline).toLocaleString("ja-JP"):"未設定")}</p>
+    ${isAdmin()?renderAdminSummary(ev,target)+`
+      <button type="button" onclick="openEventEditor('${esc(ev.id)}')">このイベントを編集</button>
+      <button type="button" class="danger" id="deleteEvent_${esc(ev.id)}" onclick="deleteEvent('${esc(ev.id)}')">このイベントを削除</button>
+    `:isOut?'<p class="small">このイベントはご家庭の対象選手がいません。</p>':renderParentAnswers(ev,mine,locked)+renderPublicHouseholdAnswers(ev)}
+  </div>`;
+}
+
+/* イベント一覧：過去の月を自動で折りたたむ */
 function renderEvents(){
   const node=el("events");if(!node)return;
-  if(!events.length){node.innerHTML='<p class="small">イベントはまだありません。</p>';return;}
-  node.innerHTML=events.map(ev=>{
-    if(isCoach())return renderCoachEvent(ev);
-    const status=eventStatus(ev);
-    const isOut=status==="対象外",isDone=status==="回答済み";
-    const target=targetPlayers(ev.id);
-    const mine=isAdmin()?target:target.filter(p=>myPlayers().some(m=>String(m.id)===String(p.id)));
-    const locked=deadlinePassed(ev)&&!isAdmin();
-    const badge=status?`<span class="status ${isOut?"out":isDone?"done":""}">${status}</span>`:"";
-    return `<div class="event">${badge}
-      <h3>${esc(ev.title)}</h3>
-      <div class="event-date">${esc(dateText(ev.event_date))}</div>
-      <div>${esc(ev.location||"")}</div>
-      ${ev.notes?`<p>${esc(ev.notes)}</p>`:""}
-      <p class="small">回答期限：${esc(ev.response_deadline?new Date(ev.response_deadline).toLocaleString("ja-JP"):"未設定")}</p>
-      ${isAdmin()?renderAdminSummary(ev,target)+`
-        <button type="button" onclick="openEventEditor('${esc(ev.id)}')">このイベントを編集</button>
-        <button type="button" class="danger" id="deleteEvent_${esc(ev.id)}" onclick="deleteEvent('${esc(ev.id)}')">このイベントを削除</button>
-      `:isOut?'<p class="small">このイベントはご家庭の対象選手がいません。</p>':renderParentAnswers(ev,mine,locked)+renderPublicHouseholdAnswers(ev)}
-    </div>`;
+
+  if(!events.length){
+    node.innerHTML='<p class="small">イベントはまだありません。</p>';
+    return;
+  }
+
+  const now=new Date();
+  const currentMonth=now.getFullYear()+"-"+String(now.getMonth()+1).padStart(2,"0");
+
+  const grouped=new Map();
+
+  events.forEach(ev=>{
+    const month=String(ev.event_date||"").slice(0,7);
+    if(!month)return;
+
+    if(!grouped.has(month))grouped.set(month,[]);
+    grouped.get(month).push(ev);
+  });
+
+  const months=[...grouped.keys()].sort();
+
+  node.innerHTML=months.map(month=>{
+    const monthEvents=grouped.get(month);
+    const [year,monthNumber]=month.split("-");
+    const monthLabel=Number(year)+"年"+Number(monthNumber)+"月";
+    const count=monthEvents.length;
+    const cards=monthEvents.map(renderEventCard).join("");
+
+    if(month<currentMonth){
+      return `<details class="event-month past">
+        <summary>
+          ${monthLabel}
+          <span class="event-month-count">${count}件</span>
+        </summary>
+        <div class="event-month-content">
+          ${cards}
+        </div>
+      </details>`;
+    }
+
+    return `<section class="event-month">
+      <h3 class="event-month-title">
+        ${monthLabel}
+        <span class="event-month-count">${count}件</span>
+      </h3>
+      ${cards}
+    </section>`;
   }).join("");
 }
 
