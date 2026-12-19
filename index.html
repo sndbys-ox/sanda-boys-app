@@ -274,7 +274,7 @@ details summary{cursor:pointer;font-weight:600;padding:7px 0}
 
 <h3>対象選手</h3>
 <div class="edit-help">
-期ごとのボタンを押すと、その期の選手を選択できます。複数の期を続けて選択できます。選択後に個別の選手のチェックを外すこともできます。
+期ごとのボタンを押すと、その期の選手を選択できます。選択後に個別の選手のチェックを外すこともできます。
 </div>
 
 <div class="row" id="editCohortButtons"></div>
@@ -619,7 +619,7 @@ function renderEditPlayerChoices(selectedIds=[]){
 
   const cohorts=[...new Set(players.map(p=>p.cohort))].sort((a,b)=>Number(a)-Number(b));
   el("editCohortButtons").innerHTML=cohorts.map(c=>
-    `<button type="button" class="secondary" onclick="selectEditCohort('${esc(c)}')">${esc(c)}期を選択</button>`
+    `<button type="button" class="secondary" onclick="selectEditCohort('${esc(c)}')">${c}期を選択</button>`
   ).join("");
 }
 
