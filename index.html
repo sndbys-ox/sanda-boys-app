@@ -599,7 +599,7 @@ function toggleSiblingMode(){
 }
 
 async function registerNewPlayer(){
-  const button=el("registerPlayerButton);button.disabled=true;button.textContent="登録中…";
+  const button=el("registerPlayerButton");button.disabled=true;button.textContent="登録中…";
   msg("newPlayerMsg","新入団選手を登録しています…","small");
   try{
     if(!isAdmin())throw new Error("管理者ではありません。");
