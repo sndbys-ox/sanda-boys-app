@@ -1,4 +1,3 @@
-
 <!DOCTYPE html>
 <html lang="ja">
 <head>
@@ -343,13 +342,15 @@ details summary{cursor:pointer;font-weight:600;padding:7px 0}
 <div class="card">
 <h2>管理者：指導者アカウント管理</h2>
 <div class="notice">
-監督のログインIDは sanda.60、氏名は「高司監督」で固定です。その他の指導者は氏名を登録するとログインIDが自動発行されます。保護者と同じ共通パスワードを使用します。
+監督のログインIDは sanda.60、氏名は「高司監督」で固定です。その他の指導者は、管理者がログインIDと氏名を指定して登録します。保護者と同じ共通パスワードを使用します。
 </div>
 <div id="managerArea"></div>
 <hr>
 <h3>その他の指導者を登録</h3>
+<label>ログインID</label>
+<input id="newCoachLoginId" placeholder="例：sanda.100">
 <label>指導者氏名</label>
-<input id="newCoachName" placeholder="例：山田 太郎">
+<input id="newCoachName" placeholder="例：西村 和久">
 <button type="button" id="registerCoachButton" onclick="registerCoach()">指導者を登録</button>
 <p id="coachMsg" class="small" aria-live="polite"></p>
 <hr>
@@ -1591,16 +1592,44 @@ async function createManager(){
     if(button)button.disabled=false;
   }
 }
+
+/* 指導者登録：ログインIDと氏名を管理者が指定 */
 async function registerCoach(){
-  const button=el("registerCoachButton"),name=el("newCoachName").value.trim();
-  if(!name){msg("coachMsg","指導者氏名を入力してください。");return;}
+  const button=el("registerCoachButton");
+  const loginId=el("newCoachLoginId").value.trim().toLowerCase();
+  const name=el("newCoachName").value.trim();
+
+  if(!/^sanda\.\d{1,3}$/.test(loginId)){
+    msg("coachMsg","ログインIDは sanda.100 のように入力してください。");
+    return;
+  }
+
+  if(!name){
+    msg("coachMsg","指導者氏名を入力してください。");
+    return;
+  }
+
   button.disabled=true;
   button.textContent="登録中…";
+
   try{
-    const result=await accountApi("coach_create",{name,isManager:false});
-    msg("coachMsg","指導者を登録しました。\n氏名："+name+"\nログインID："+(result.coach?.login_id||result.login_id||result.loginId||"登録済み指導者一覧で確認してください"),"success");
+    const result=await accountApi("coach_create",{
+      loginId,
+      name,
+      isManager:false
+    });
+
+    msg(
+      "coachMsg",
+      "指導者を登録しました。\n氏名："+name+"\nログインID："+(result.coach?.login_id||result.login_id||loginId),
+      "success"
+    );
+
+    el("newCoachLoginId").value="";
     el("newCoachName").value="";
+
     await loadCoaches();
+
   }catch(e){
     msg("coachMsg","指導者登録エラー："+e.message,"error");
   }finally{
@@ -1608,6 +1637,7 @@ async function registerCoach(){
     button.textContent="指導者を登録";
   }
 }
+
 async function changeCoachStatus(coachId,active){
   const label=active?"停止":"再開";
   if(!confirm("この指導者アカウントを"+label+"しますか？\n過去の出欠回答は残ります。"))return;
