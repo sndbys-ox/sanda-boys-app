@@ -1,3 +1,4 @@
+
 const SUPABASE_URL = "https://puvcdbknkmhsgpvegoez.supabase.co";
 
 const json = (data, status = 200) =>
@@ -973,6 +974,64 @@ export async function onRequest(context) {
           method: "POST",
           body: JSON.stringify({
             p_event_id: eventId
+          })
+        }
+      );
+
+      return json(result);
+    }
+
+    // イベント情報・対象選手を編集
+    if (action === "update_event") {
+      const eventId = String(body.eventId || "");
+      const title = String(body.title || "").trim();
+      const eventDate = String(body.eventDate || "");
+      const location = String(body.location || "");
+      const notes = String(body.notes || "");
+      const deadline = String(body.deadline || "");
+      const playerIds = body.playerIds;
+
+      if (!/^[0-9a-f-]{36}$/i.test(eventId)) {
+        return json({ error: "イベント情報が不正です" }, 400);
+      }
+
+      if (!title) {
+        return json({ error: "イベント名を入力してください" }, 400);
+      }
+
+      if (title.length > 100) {
+        return json({ error: "イベント名は100文字以内にしてください" }, 400);
+      }
+
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(eventDate)) {
+        return json({ error: "イベント日付を確認してください" }, 400);
+      }
+
+      if (!deadline || !Number.isFinite(Date.parse(deadline))) {
+        return json({ error: "回答期限を確認してください" }, 400);
+      }
+
+      if (
+        !Array.isArray(playerIds) ||
+        playerIds.length === 0 ||
+        playerIds.some(id => !/^[0-9a-f-]{36}$/i.test(String(id)))
+      ) {
+        return json({ error: "対象選手を1人以上選択してください" }, 400);
+      }
+
+      const result = await api(
+        "/rest/v1/rpc/admin_update_event",
+        secret,
+        {
+          method: "POST",
+          body: JSON.stringify({
+            p_event_id: eventId,
+            p_title: title,
+            p_event_date: eventDate,
+            p_location: location,
+            p_notes: notes,
+            p_response_deadline: deadline,
+            p_player_ids: playerIds
           })
         }
       );
