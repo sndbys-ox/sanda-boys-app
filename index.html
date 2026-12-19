@@ -83,6 +83,8 @@ details summary{cursor:pointer;font-weight:600;padding:7px 0}
 .public-household{border:1px solid #e1e6ea;border-radius:8px;padding:10px;margin:9px 0;font-size:13px}
 .public-household strong{display:block;margin-bottom:6px}
 .public-household .comment-box{margin-top:8px}
+.edit-player-list{max-height:360px;overflow-y:auto;border:1px solid #e1e6ea;border-radius:8px;padding:5px;margin-top:8px}
+.edit-help{background:#eef5f9;border-radius:8px;padding:10px;font-size:13px;color:#36566b;margin:10px 0}
 @media(max-width:600px){.modal-panel{padding:12px;max-height:94vh}.modal-header{top:-12px}}
 </style>
 </head>
@@ -242,6 +244,54 @@ details summary{cursor:pointer;font-weight:600;padding:7px 0}
 <p class="account-note">選手ごとの登録状況です。兄弟姉妹が同じ世帯の場合、ログインIDと保護者アカウントは共通です。アカウントの停止・再開は世帯全体に適用されます。</p>
 <div class="row"><button type="button" class="secondary" onclick="loadAccounts(false)">一覧を再読み込み</button></div>
 <div id="accountList"><p class="small">一覧を読み込んでください。</p></div>
+</div>
+</div>
+
+<!-- イベント編集モーダル -->
+<div id="eventEditModal" class="modal-backdrop hidden" onclick="closeEventEditor(event)">
+<div class="modal-panel" role="dialog" aria-modal="true">
+<div class="modal-header">
+<h2>イベントを編集</h2>
+<button type="button" class="modal-close" onclick="closeEventEditor()">閉じる ✕</button>
+</div>
+
+<input type="hidden" id="editEventId">
+
+<label>イベント名</label>
+<input id="editEventTitle" maxlength="100" placeholder="イベント名">
+
+<label>日付</label>
+<input id="editEventDate" type="date">
+
+<label>場所</label>
+<input id="editEventLocation" placeholder="グラウンド名など">
+
+<label>回答期限</label>
+<input id="editEventDeadline" type="datetime-local">
+
+<label>連絡事項（任意）</label>
+<textarea id="editEventNotes" rows="3"></textarea>
+
+<h3>対象選手</h3>
+<div class="edit-help">
+期ごとのボタンを押すと、その期の選手を選択できます。複数の期を続けて選択できます。選択後に個別の選手のチェックを外すこともできます。
+</div>
+
+<div class="row" id="editCohortButtons"></div>
+
+<div class="row">
+<button type="button" class="secondary" onclick="selectAllEditPlayers()">全員選択</button>
+<button type="button" class="secondary" onclick="clearEditPlayers()">選択解除</button>
+</div>
+
+<div id="editPlayerChoices" class="edit-player-list"></div>
+
+<p id="editEventMsg" class="small" aria-live="polite"></p>
+
+<div class="row">
+<button type="button" id="saveEventEditButton" onclick="saveEventEdit()">変更を保存</button>
+<button type="button" class="secondary" onclick="closeEventEditor()">キャンセル</button>
+</div>
 </div>
 </div>
 
@@ -538,9 +588,137 @@ function renderEvents(){
       <div>${esc(ev.location||"")}</div>
       ${ev.notes?`<p>${esc(ev.notes)}</p>`:""}
       <p class="small">回答期限：${esc(ev.response_deadline?new Date(ev.response_deadline).toLocaleString("ja-JP"):"未設定")}</p>
-      ${isAdmin()?renderAdminSummary(ev,target)+`<button type="button" class="danger" id="deleteEvent_${esc(ev.id)}" onclick="deleteEvent('${esc(ev.id)}')">このイベントを削除</button>`:isOut?'<p class="small">このイベントはご家庭の対象選手がいません。</p>':renderParentAnswers(ev,mine,locked)+renderPublicHouseholdAnswers(ev)}
+      ${isAdmin()?renderAdminSummary(ev,target)+`
+        <button type="button" onclick="openEventEditor('${esc(ev.id)}')">このイベントを編集</button>
+        <button type="button" class="danger" id="deleteEvent_${esc(ev.id)}" onclick="deleteEvent('${esc(ev.id)}')">このイベントを削除</button>
+      `:isOut?'<p class="small">このイベントはご家庭の対象選手がいません。</p>':renderParentAnswers(ev,mine,locked)+renderPublicHouseholdAnswers(ev)}
     </div>`;
   }).join("");
+}
+
+/* イベント編集 */
+function toDateTimeLocal(value){
+  if(!value)return "";
+  const date=new Date(value);
+  if(Number.isNaN(date.getTime()))return "";
+  const local=new Date(date.getTime()-date.getTimezoneOffset()*60000);
+  return local.toISOString().slice(0,16);
+}
+
+function renderEditPlayerChoices(selectedIds=[]){
+  const selected=new Set(selectedIds.map(String));
+  const node=el("editPlayerChoices");
+  if(!node)return;
+
+  node.innerHTML=players.map(p=>`
+    <label class="player">
+      <input type="checkbox" class="editTargetPlayer" value="${esc(p.id)}" ${selected.has(String(p.id))?"checked":""}>
+      ${esc(p.cohort)}期　背番号${esc(p.jersey_number)}　${esc(p.full_name)}
+    </label>
+  `).join("");
+
+  const cohorts=[...new Set(players.map(p=>p.cohort))].sort((a,b)=>Number(a)-Number(b));
+  el("editCohortButtons").innerHTML=cohorts.map(c=>
+    `<button type="button" class="secondary" onclick="selectEditCohort('${esc(c)}')">${esc(c)}期を選択</button>`
+  ).join("");
+}
+
+function selectEditCohort(cohort){
+  document.querySelectorAll(".editTargetPlayer").forEach(check=>{
+    const player=players.find(p=>String(p.id)===String(check.value));
+    if(player)check.checked=String(player.cohort)===String(cohort);
+  });
+}
+function selectAllEditPlayers(){
+  document.querySelectorAll(".editTargetPlayer").forEach(c=>c.checked=true);
+}
+function clearEditPlayers(){
+  document.querySelectorAll(".editTargetPlayer").forEach(c=>c.checked=false);
+}
+
+function openEventEditor(eventId){
+  if(!isAdmin()){
+    alert("管理者のみ操作できます。");
+    return;
+  }
+
+  const ev=events.find(e=>String(e.id)===String(eventId));
+  if(!ev){
+    alert("イベントが見つかりません。画面を更新してください。");
+    return;
+  }
+
+  el("editEventId").value=ev.id;
+  el("editEventTitle").value=ev.title||"";
+  el("editEventDate").value=ev.event_date||"";
+  el("editEventLocation").value=ev.location||"";
+  el("editEventDeadline").value=toDateTimeLocal(ev.response_deadline);
+  el("editEventNotes").value=ev.notes||"";
+
+  const selectedIds=targets
+    .filter(t=>String(t.event_id)===String(eventId))
+    .map(t=>t.player_id);
+
+  renderEditPlayerChoices(selectedIds);
+  msg("editEventMsg","変更内容を入力してください。","small");
+  el("saveEventEditButton").disabled=false;
+  el("saveEventEditButton").textContent="変更を保存";
+  el("eventEditModal").classList.remove("hidden");
+}
+
+function closeEventEditor(event){
+  if(event&&event.target!==el("eventEditModal"))return;
+  el("eventEditModal").classList.add("hidden");
+}
+
+async function saveEventEdit(){
+  const button=el("saveEventEditButton");
+  button.disabled=true;
+  button.textContent="保存中…";
+  msg("editEventMsg","変更を保存しています…","small");
+
+  try{
+    if(!isAdmin())throw new Error("管理者ではありません。");
+
+    const eventId=el("editEventId").value;
+    const title=el("editEventTitle").value.trim();
+    const eventDate=el("editEventDate").value;
+    const location=el("editEventLocation").value.trim();
+    const deadline=el("editEventDeadline").value;
+    const notes=el("editEventNotes").value.trim();
+    const playerIds=[...document.querySelectorAll(".editTargetPlayer:checked")]
+      .map(c=>c.value);
+
+    if(!title)throw new Error("イベント名を入力してください。");
+    if(title.length>100)throw new Error("イベント名は100文字以内にしてください。");
+    if(!eventDate)throw new Error("イベント日付を入力してください。");
+    if(!deadline)throw new Error("回答期限を入力してください。");
+    if(!playerIds.length)throw new Error("対象選手を1人以上選択してください。");
+
+    const deadlineDate=new Date(deadline);
+    if(Number.isNaN(deadlineDate.getTime()))throw new Error("回答期限の日付を確認してください。");
+
+    await accountApi("update_event",{
+      eventId,
+      title,
+      eventDate,
+      location,
+      notes,
+      deadline:deadlineDate.toISOString(),
+      playerIds
+    });
+
+    msg("editEventMsg","イベントを更新しました。","success");
+    el("eventEditModal").classList.add("hidden");
+    await refresh();
+    alert("イベントを更新しました。\nこれまでの出欠・配車・コメント・指導者の回答は保持されています。");
+
+  }catch(e){
+    msg("editEventMsg","更新エラー："+e.message,"error");
+  }finally{
+    button.disabled=false;
+    button.textContent="変更を保存";
+  }
 }
 
 /* イベントと関連データをまとめて削除（管理者専用） */
@@ -1035,6 +1213,12 @@ window.deletePlayer=deletePlayer;window.closeAccountModal=closeAccountModal;
 window.createManager=createManager;window.registerCoach=registerCoach;
 window.changeCoachStatus=changeCoachStatus;window.loadCoaches=loadCoaches;
 window.deleteEvent=deleteEvent;
+window.openEventEditor=openEventEditor;
+window.closeEventEditor=closeEventEditor;
+window.saveEventEdit=saveEventEdit;
+window.selectEditCohort=selectEditCohort;
+window.selectAllEditPlayers=selectAllEditPlayers;
+window.clearEditPlayers=clearEditPlayers;
 
 el("createEventButton").addEventListener("click",createEvent);
 
