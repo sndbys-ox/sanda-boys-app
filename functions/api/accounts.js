@@ -1,4 +1,3 @@
-
 const SUPABASE_URL = "https://puvcdbknkmhsgpvegoez.supabase.co";
 
 const json = (data, status = 200) =>
@@ -59,7 +58,6 @@ function isBanned(user) {
    年度・期の自動判定
 --------------------------------- */
 
-// 日本時間の日付を取得
 function getJapanDate() {
   const parts = new Intl.DateTimeFormat("en-CA", {
     timeZone: "Asia/Tokyo",
@@ -81,21 +79,18 @@ function getJapanDate() {
   };
 }
 
-// 2027年 → 19期、2028年 → 20期
 function getSeasonRules() {
   const today = getJapanDate();
 
   const incomingCohort = today.year - 2008;
   const retireThrough = incomingCohort - 3;
 
-  // その年の対象3期
   const duplicateCohorts = [
     incomingCohort - 2,
     incomingCohort - 1,
     incomingCohort
   ];
 
-  // 2月1日までは新しい期を登録できない
   const incomingOpen = today.month >= 2;
 
   const allowedCohorts = [
@@ -178,7 +173,6 @@ async function getHouseholdId(secret, cohort, jersey) {
   return links[0].household_id;
 }
 
-// 対象3期の間で背番号が重複していないか確認
 async function checkJerseyDuplicate(secret, cohort, jersey) {
   const rules = validateRecruitCohort(Number(cohort));
 
@@ -545,8 +539,6 @@ async function addSibling(secret, cohort, jersey, fullName, siblingPlayerId) {
 
 async function retireExpiredCohorts(secret) {
   const rules = getSeasonRules();
-
-  // 2027年なら16期まで、2028年なら17期まで
   const retireThrough = rules.retireThrough;
 
   const oldPlayers = await api(
@@ -563,7 +555,6 @@ async function retireExpiredCohorts(secret) {
     };
   }
 
-  // 選手は削除せず、非アクティブにする
   await api(
     `/rest/v1/players?cohort=lte.${retireThrough}&is_active=eq.true`,
     secret,
@@ -954,20 +945,39 @@ export async function onRequest(context) {
       return json({ error: "管理者権限がありません" }, 403);
     }
 
-    // 管理者がAPIを利用するたびに、年度に応じた卒団処理を確認
-    // すでに非アクティブなら何もしない
     const retirement = await retireExpiredCohorts(secret);
 
     /* ---------------------------------
        既存の管理者操作
     --------------------------------- */
 
-    // 既存の index との互換性を保つため action 名は残す
     if (action === "retire_16") {
       return json({
         success: true,
         ...retirement
       });
+    }
+
+    // イベントと関連データをまとめて削除
+    if (action === "delete_event") {
+      const eventId = String(body.eventId || "");
+
+      if (!/^[0-9a-f-]{36}$/i.test(eventId)) {
+        return json({ error: "イベント情報が不正です" }, 400);
+      }
+
+      const result = await api(
+        "/rest/v1/rpc/admin_delete_event",
+        secret,
+        {
+          method: "POST",
+          body: JSON.stringify({
+            p_event_id: eventId
+          })
+        }
+      );
+
+      return json(result);
     }
 
     if (action === "list") {
@@ -1004,7 +1014,6 @@ export async function onRequest(context) {
         return json({ error: "選手名を入力してください" }, 400);
       }
 
-      // 期の登録可能期間と、対象3期の背番号重複をチェック
       await checkJerseyDuplicate(secret, cohort, jersey);
 
       if (siblingPlayerId) {
