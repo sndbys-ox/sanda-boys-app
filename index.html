@@ -1,4 +1,3 @@
-
 <!DOCTYPE html>
 <html lang="ja">
 <head>
@@ -757,7 +756,7 @@ async function registerCoach(){
   button.disabled=true;button.textContent="登録中…";
   try{
     const result=await accountApi("coach_create",{name,isManager:false});
-    msg("coachMsg","指導者を登録しました。\n氏名："+name+"\nログインID："+result.login_id,"success");
+    msg("coachMsg","指導者を登録しました。\n氏名："+name+"\nログインID："+result.coach.login_id,"success");
     el("newCoachName").value="";
     await loadCoaches();
   }catch(e){msg("coachMsg","指導者登録エラー："+e.message,"error");}
