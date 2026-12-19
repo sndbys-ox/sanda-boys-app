@@ -56,6 +56,87 @@ function isBanned(user) {
 }
 
 /* ---------------------------------
+   年度・期の自動判定
+--------------------------------- */
+
+// 日本時間の日付を取得
+function getJapanDate() {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Tokyo",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit"
+  }).formatToParts(new Date());
+
+  const values = {};
+  for (const part of parts) {
+    values[part.type] = part.value;
+  }
+
+  return {
+    year: Number(values.year),
+    month: Number(values.month),
+    day: Number(values.day),
+    date: `${values.year}-${values.month}-${values.day}`
+  };
+}
+
+// 2027年 → 19期、2028年 → 20期
+function getSeasonRules() {
+  const today = getJapanDate();
+
+  const incomingCohort = today.year - 2008;
+  const retireThrough = incomingCohort - 3;
+
+  // その年の対象3期
+  const duplicateCohorts = [
+    incomingCohort - 2,
+    incomingCohort - 1,
+    incomingCohort
+  ];
+
+  // 2月1日までは新しい期を登録できない
+  const incomingOpen = today.month >= 2;
+
+  const allowedCohorts = [
+    incomingCohort - 2,
+    incomingCohort - 1
+  ];
+
+  if (incomingOpen) {
+    allowedCohorts.push(incomingCohort);
+  }
+
+  return {
+    today,
+    incomingCohort,
+    retireThrough,
+    duplicateCohorts,
+    allowedCohorts,
+    incomingOpen
+  };
+}
+
+function validateRecruitCohort(cohort) {
+  const rules = getSeasonRules();
+
+  if (!Number.isInteger(cohort) ||
+      !rules.allowedCohorts.includes(cohort)) {
+
+    const latest = rules.incomingOpen
+      ? `${rules.incomingCohort}期`
+      : `${rules.incomingCohort - 1}期`;
+
+    throw new Error(
+      `現在登録できるのは${rules.allowedCohorts.join("・")}期です。` +
+      `新しい期（${rules.incomingCohort}期）の登録は2月1日からです。`
+    );
+  }
+
+  return rules;
+}
+
+/* ---------------------------------
    保護者・選手関連
 --------------------------------- */
 
@@ -97,25 +178,24 @@ async function getHouseholdId(secret, cohort, jersey) {
   return links[0].household_id;
 }
 
+// 対象3期の間で背番号が重複していないか確認
 async function checkJerseyDuplicate(secret, cohort, jersey) {
+  const rules = validateRecruitCohort(Number(cohort));
+
+  const cohortList = rules.duplicateCohorts.join(",");
+
   const players = await api(
-    `/rest/v1/players?jersey_number=eq.${encodeURIComponent(jersey)}&is_active=eq.true&select=id,cohort`,
+    `/rest/v1/players?cohort=in.(${cohortList})&jersey_number=eq.${encodeURIComponent(jersey)}&is_active=eq.true&select=id,cohort,jersey_number,full_name`,
     secret
   );
 
-  const conflict = players.some(p => {
-    const c = Number(p.cohort);
+  if (players.length) {
+    const existing = players[0];
 
-    if (Number(cohort) === 19) {
-      return [17, 18, 19].includes(c);
-    }
-
-    return [16, 17, 18].includes(c);
-  });
-
-  if (conflict) {
     throw new Error(
-      `背番号${jersey}は重複できません。現役選手の背番号を確認してください。`
+      `背番号${jersey}は使用できません。` +
+      `${existing.cohort}期ですでに使用されています。` +
+      `（重複禁止対象：${cohortList.split(",").join("・")}期）`
     );
   }
 }
@@ -460,24 +540,32 @@ async function addSibling(secret, cohort, jersey, fullName, siblingPlayerId) {
 }
 
 /* ---------------------------------
-   16期卒団処理
+   毎年の卒団処理
 --------------------------------- */
 
-async function retireSixteenth(secret) {
-  const today = new Date(Date.now() + 9 * 60 * 60 * 1000)
-    .toISOString().slice(0, 10);
+async function retireExpiredCohorts(secret) {
+  const rules = getSeasonRules();
 
-  if (today < "2027-01-01") return { retired: false };
+  // 2027年なら16期まで、2028年なら17期まで
+  const retireThrough = rules.retireThrough;
 
   const oldPlayers = await api(
-    "/rest/v1/players?cohort=eq.16&is_active=eq.true&select=id",
+    `/rest/v1/players?cohort=lte.${retireThrough}&is_active=eq.true&select=id,cohort`,
     secret
   );
 
-  if (!oldPlayers.length) return { retired: true, households_checked: 0 };
+  if (!oldPlayers.length) {
+    return {
+      retired: true,
+      retired_through: retireThrough,
+      retired_count: 0,
+      households_checked: 0
+    };
+  }
 
+  // 選手は削除せず、非アクティブにする
   await api(
-    "/rest/v1/players?cohort=eq.16&is_active=eq.true",
+    `/rest/v1/players?cohort=lte.${retireThrough}&is_active=eq.true`,
     secret,
     {
       method: "PATCH",
@@ -492,6 +580,7 @@ async function retireSixteenth(secret) {
   );
 
   const oldIds = new Set(oldPlayers.map(p => p.id));
+
   const householdIds = [...new Set(
     links.filter(x => oldIds.has(x.player_id)).map(x => x.household_id)
   )];
@@ -500,7 +589,12 @@ async function retireSixteenth(secret) {
     await syncHouseholdAccount(secret, householdId);
   }
 
-  return { retired: true, households_checked: householdIds.length };
+  return {
+    retired: true,
+    retired_through: retireThrough,
+    retired_count: oldPlayers.length,
+    households_checked: householdIds.length
+  };
 }
 
 /* ---------------------------------
@@ -860,14 +954,19 @@ export async function onRequest(context) {
       return json({ error: "管理者権限がありません" }, 403);
     }
 
+    // 管理者がAPIを利用するたびに、年度に応じた卒団処理を確認
+    // すでに非アクティブなら何もしない
+    const retirement = await retireExpiredCohorts(secret);
+
     /* ---------------------------------
        既存の管理者操作
     --------------------------------- */
 
+    // 既存の index との互換性を保つため action 名は残す
     if (action === "retire_16") {
       return json({
         success: true,
-        ...(await retireSixteenth(secret))
+        ...retirement
       });
     }
 
@@ -893,16 +992,19 @@ export async function onRequest(context) {
       const siblingPlayerId = String(body.siblingPlayerId || "");
       const password = String(body.password || "");
 
-      if (![16, 17, 18, 19].includes(cohort)) {
-        return json({ error: "登録できる期を確認してください（16・17・18・19期）" }, 400);
+      if (!Number.isInteger(cohort)) {
+        return json({ error: "期を確認してください" }, 400);
       }
 
       if (!Number.isInteger(jersey) || jersey < 0 || jersey > 99) {
         return json({ error: "背番号は0〜99で入力してください" }, 400);
       }
 
-      if (!fullName) return json({ error: "選手名を入力してください" }, 400);
+      if (!fullName) {
+        return json({ error: "選手名を入力してください" }, 400);
+      }
 
+      // 期の登録可能期間と、対象3期の背番号重複をチェック
       await checkJerseyDuplicate(secret, cohort, jersey);
 
       if (siblingPlayerId) {
@@ -928,8 +1030,14 @@ export async function onRequest(context) {
       const jersey = String(body.jersey || "").trim();
       const password = String(body.password || "");
 
-      if (![16, 17, 18, 19].includes(cohort) || !/^\d{1,2}$/.test(jersey)) {
+      if (!Number.isInteger(cohort) || !/^\d{1,2}$/.test(jersey)) {
         return json({ error: "期と背番号を確認してください" }, 400);
+      }
+
+      try {
+        validateRecruitCohort(cohort);
+      } catch (e) {
+        return json({ error: e.message }, 400);
       }
 
       if (password.length < 8) {
