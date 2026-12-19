@@ -1,3 +1,4 @@
+
 <!DOCTYPE html>
 <html lang="ja">
 <head>
@@ -83,6 +84,24 @@ details summary{cursor:pointer;font-weight:600;padding:7px 0}
 .public-household{border:1px solid #e1e6ea;border-radius:8px;padding:10px;margin:9px 0;font-size:13px}
 .public-household strong{display:block;margin-bottom:6px}
 .public-household .comment-box{margin-top:8px}
+.public-summary-grid{
+  display:grid;
+  grid-template-columns:1fr 1fr;
+  gap:8px;
+  margin:10px 0;
+}
+.public-summary-item{
+  background:#f1f5f7;
+  border-radius:8px;
+  padding:10px;
+  font-size:13px;
+}
+.public-summary-item strong{
+  display:block;
+  font-size:19px;
+  color:#174b70;
+  margin-top:3px;
+}
 .edit-player-list{max-height:360px;overflow-y:auto;border:1px solid #e1e6ea;border-radius:8px;padding:5px;margin-top:8px}
 .edit-help{background:#eef5f9;border-radius:8px;padding:10px;font-size:13px;color:#36566b;margin:10px 0}
 
@@ -617,6 +636,99 @@ function coachIsComplete(r){
   return !!(r&&r.attendance_status&&r.travel_mode);
 }
 
+/* 保護者向け・全体集計 */
+function renderPublicSummary(ev){
+  const households=targetHouseholds(ev.id);
+
+  let answered=0;
+  let father=0;
+  let mother=0;
+  let cars=0;
+  let seats=0;
+  let siblings=0;
+
+  for(const h of households){
+    const a=responseFor(ev.id,h.players[0].id)||{};
+
+    const v=vehicles.find(x=>
+      String(x.event_id)===String(ev.id)&&
+      String(x.household_id)===String(h.household_id)
+    );
+
+    if(a.father_status==="参加")father++;
+    if(a.mother_status==="参加")mother++;
+
+    if(v){
+      if(v.is_available===true){
+        cars++;
+        seats+=Number(v.capacity)||0;
+      }
+
+      siblings+=Number(v.sibling_count)||0;
+    }
+
+    const complete=!!(
+      a.father_status&&
+      a.mother_status&&
+      v&&typeof v.is_available==="boolean"
+    );
+
+    if(complete)answered++;
+  }
+
+  const unanswered=households.length-answered;
+  const total=father+mother+siblings;
+
+  return `
+    <div class="public-answers">
+      <h4>全体集計</h4>
+
+      <p class="small">
+        対象${households.length}世帯 ／
+        回答済み${answered}世帯 ／
+        未回答${unanswered}世帯
+      </p>
+
+      <div class="public-summary-grid">
+        <div class="public-summary-item">
+          父の参加
+          <strong>${father}人</strong>
+        </div>
+
+        <div class="public-summary-item">
+          母の参加
+          <strong>${mother}人</strong>
+        </div>
+
+        <div class="public-summary-item">
+          配車可能
+          <strong>${cars}台</strong>
+        </div>
+
+        <div class="public-summary-item">
+          乗車可能人数
+          <strong>${seats}人</strong>
+        </div>
+
+        <div class="public-summary-item">
+          兄弟姉妹の参加
+          <strong>${siblings}人</strong>
+        </div>
+
+        <div class="public-summary-item">
+          参加人数合計
+          <strong>${total}人</strong>
+        </div>
+      </div>
+
+      <p class="small">
+        ※選手本人の人数は含みません。
+        ※参加人数は父・母・兄弟姉妹の合計です。
+      </p>
+    </div>
+  `;
+}
+
 /* イベントカード */
 function renderEventCard(ev){
   if(isCoach())return renderCoachEvent(ev);
@@ -637,7 +749,15 @@ function renderEventCard(ev){
     ${isAdmin()?renderAdminSummary(ev,target)+`
       <button type="button" onclick="openEventEditor('${esc(ev.id)}')">このイベントを編集</button>
       <button type="button" class="danger" id="deleteEvent_${esc(ev.id)}" onclick="deleteEvent('${esc(ev.id)}')">このイベントを削除</button>
-    `:isOut?'<p class="small">このイベントはご家庭の対象選手がいません。</p>':renderParentAnswers(ev,mine,locked)+renderPublicHouseholdAnswers(ev)}
+    `:isOut?`
+      <p class="small">このイベントはご家庭の対象選手がいません。</p>
+      ${renderPublicSummary(ev)}
+      ${renderPublicHouseholdAnswers(ev)}
+    `:`
+      ${renderParentAnswers(ev,mine,locked)}
+      ${renderPublicSummary(ev)}
+      ${renderPublicHouseholdAnswers(ev)}
+    `}
   </div>`;
 }
 
