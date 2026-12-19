@@ -1479,32 +1479,67 @@ async function createEvent(){
 
   try{
     if(!isAdmin())throw new Error("管理者ではありません。");
-    const title=el("eventTitle").value.trim(),event_date=el("eventDate").value;
-    const location=el("eventLocation").value.trim(),deadline=el("eventDeadline").value;
+
+    const title=el("eventTitle").value.trim();
+    const event_date=el("eventDate").value;
+    const location=el("eventLocation").value.trim();
+    const deadline=el("eventDeadline").value;
     const notes=el("eventNotes").value.trim();
     const playerIds=[...document.querySelectorAll(".targetPlayer:checked")].map(c=>c.value);
-    if(!title||!event_date||!deadline||playerIds.length===0)throw new Error("イベント名・日付・回答期限・対象選手を入力してください。");
-    const deadlineDate=new Date(deadline);
-    if(Number.isNaN(deadlineDate.getTime()))throw new Error("回答期限の日付を確認してください。");
 
+    if(!title||!event_date||!deadline||playerIds.length===0){
+      throw new Error("イベント名・日付・回答期限・対象選手を入力してください。");
+    }
+
+    const deadlineDate=new Date(deadline);
+    if(Number.isNaN(deadlineDate.getTime())){
+      throw new Error("回答期限の日付を確認してください。");
+    }
+
+    /* イベント本体を登録し、作成された行の全データを取得 */
     const created=await db.from("events").insert({
-      title,event_date,location,notes,
-      response_deadline:deadlineDate.toISOString(),created_by:user.id
-    }).select("id").single();
+      title,
+      event_date,
+      location,
+      notes,
+      response_deadline:deadlineDate.toISOString(),
+      created_by:user.id
+    }).select("*").single();
+
     if(created.error)throw created.error;
 
-    const inserted=await db.from("event_targets").insert(playerIds.map(player_id=>({event_id:created.data.id,player_id})));
-    if(inserted.error)throw new Error("イベントは作成されましたが、対象選手の登録に失敗しました："+inserted.error.message);
+    /* 対象選手を登録 */
+    const targetRows=playerIds.map(player_id=>({
+      event_id:created.data.id,
+      player_id
+    }));
 
+    const inserted=await db.from("event_targets").insert(targetRows);
+
+    if(inserted.error){
+      throw new Error("イベントは作成されましたが、対象選手の登録に失敗しました："+inserted.error.message);
+    }
+
+    /* 画面内のデータに新しいイベントと対象選手を追加 */
+    events.push(created.data);
+    targets.push(...targetRows);
+
+    /* イベント一覧を再描画 */
+    renderEvents();
+
+    /* 入力欄をクリア */
     el("eventTitle").value="";
     el("eventDate").value="";
     el("eventLocation").value="";
     el("eventDeadline").value="";
     el("eventNotes").value="";
     clearPlayers();
+
+    /* 成功メッセージを最後に表示 */
     msg("adminMsg","イベントを作成しました！","success");
-    await refresh();
+
   }catch(e){
+    console.error(e);
     msg("adminMsg","作成エラー："+e.message,"error");
   }finally{
     button.disabled=false;
