@@ -1,3 +1,4 @@
+
 <!DOCTYPE html>
 <html lang="ja">
 <head>
@@ -176,7 +177,7 @@ details summary{cursor:pointer;font-weight:600;padding:7px 0}
   background:white;
   margin:12px 0;
 }
-.event-month.past summary{
+.event-month.past>summary{
   list-style:none;
   cursor:pointer;
   padding:13px 14px;
@@ -189,9 +190,9 @@ details summary{cursor:pointer;font-weight:600;padding:7px 0}
   justify-content:space-between;
   gap:10px;
 }
-.event-month.past summary::-webkit-details-marker{display:none}
-.event-month.past summary::after{content:"＋";font-size:18px;font-weight:700}
-.event-month.past[open] summary::after{content:"－"}
+.event-month.past>summary::-webkit-details-marker{display:none}
+.event-month.past>summary::after{content:"＋";font-size:18px;font-weight:700}
+.event-month.past[open]>summary::after{content:"－"}
 .event-month-count{font-size:12px;font-weight:500;color:#657782;margin-left:auto}
 .event-month-content{padding:1px 12px 8px}
 
