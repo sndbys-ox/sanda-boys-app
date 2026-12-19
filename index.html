@@ -1,4 +1,3 @@
-
 <!DOCTYPE html>
 <html lang="ja">
 <head>
@@ -509,7 +508,17 @@ async function refresh(){
       coachResponses=cr.data||[];
       coaches=[coach];
     }else{
-      coaches=[];coachResponses=[];
+      // 保護者にも指導者の公開情報と回答を読み込む
+      const [coachResult,responseResult]=await Promise.all([
+        db.from("coaches").select("*").eq("is_active",true),
+        db.from("coach_responses").select("*")
+      ]);
+
+      if(coachResult.error)throw coachResult.error;
+      if(responseResult.error)throw responseResult.error;
+
+      coaches=coachResult.data||[];
+      coachResponses=responseResult.data||[];
     }
 
     el("login").classList.add("hidden");
@@ -729,6 +738,109 @@ function renderPublicSummary(ev){
   `;
 }
 
+/* 保護者向け・指導者の出欠と配車集計 */
+function renderPublicCoachSummary(ev){
+  const ordered=[...coaches]
+    .filter(c=>c.is_active)
+    .sort((a,b)=>Number(a.sort_order)-Number(b.sort_order));
+
+  if(!ordered.length){
+    return `
+      <div class="public-answers">
+        <h4>指導者の回答</h4>
+        <p class="small">登録済みの指導者はいません。</p>
+      </div>
+    `;
+  }
+
+  let attended=0;
+  let absent=0;
+  let undecided=0;
+  let cars=0;
+  let selfDrive=0;
+  let unanswered=0;
+
+  const rows=ordered.map(c=>{
+    const r=coachResponseFor(ev.id,c.id);
+    const done=coachIsComplete(r);
+
+    if(!done)unanswered++;
+
+    if(r?.attendance_status==="参加"){
+      attended++;
+
+      if(r.travel_mode==="配車")cars++;
+      if(r.travel_mode==="自走")selfDrive++;
+    }
+
+    if(r?.attendance_status==="欠席")absent++;
+    if(r?.attendance_status==="未定")undecided++;
+
+    return `
+      <div class="public-household">
+        <strong>${esc(c.name)}
+          <span class="status ${done?"done":""}">
+            ${done?"回答済み":"未回答"}
+          </span>
+        </strong>
+        <div>出欠：${esc(r?.attendance_status||"未回答")}</div>
+        <div>移動方法：${esc(r?.travel_mode||"未回答")}</div>
+      </div>
+    `;
+  }).join("");
+
+  return `
+    <div class="public-answers">
+      <h4>指導者の出欠・配車集計</h4>
+
+      <p class="small">
+        対象${ordered.length}人 ／
+        回答済み${ordered.length-unanswered}人 ／
+        未回答${unanswered}人
+      </p>
+
+      <div class="public-summary-grid">
+        <div class="public-summary-item">
+          参加
+          <strong>${attended}人</strong>
+        </div>
+
+        <div class="public-summary-item">
+          欠席
+          <strong>${absent}人</strong>
+        </div>
+
+        <div class="public-summary-item">
+          未定
+          <strong>${undecided}人</strong>
+        </div>
+
+        <div class="public-summary-item">
+          配車希望
+          <strong>${cars}人</strong>
+        </div>
+
+        <div class="public-summary-item">
+          自走
+          <strong>${selfDrive}人</strong>
+        </div>
+
+        <div class="public-summary-item">
+          未回答
+          <strong>${unanswered}人</strong>
+        </div>
+      </div>
+
+      <h4>指導者ごとの回答</h4>
+      ${rows}
+
+      <p class="small">
+        ※配車希望・自走は、出欠が「参加」の指導者のみ集計しています。
+      </p>
+    </div>
+  `;
+}
+
 /* イベントカード */
 function renderEventCard(ev){
   if(isCoach())return renderCoachEvent(ev);
@@ -752,10 +864,12 @@ function renderEventCard(ev){
     `:isOut?`
       <p class="small">このイベントはご家庭の対象選手がいません。</p>
       ${renderPublicSummary(ev)}
+      ${renderPublicCoachSummary(ev)}
       ${renderPublicHouseholdAnswers(ev)}
     `:`
       ${renderParentAnswers(ev,mine,locked)}
       ${renderPublicSummary(ev)}
+      ${renderPublicCoachSummary(ev)}
       ${renderPublicHouseholdAnswers(ev)}
     `}
   </div>`;
