@@ -630,7 +630,6 @@ async function listPlayersAndAccounts(secret) {
       household_id: householdId,
       user_id: account?.id || null,
 
-      // 非アクティブ選手にはログインIDを表示しない
       login_id: playerActive
         ? `sanda.${String(p.jersey_number)}`
         : "",
@@ -713,8 +712,9 @@ async function listCoaches(secret) {
   });
 }
 
-async function createCoach(secret, commonPassword, name, isManager) {
+async function createCoach(secret, commonPassword, name, isManager, requestedLoginId = "") {
   name = String(name || "").trim();
+  requestedLoginId = String(requestedLoginId || "").trim().toLowerCase();
 
   if (!name) throw new Error("指導者名を入力してください");
   if (name.length > 40) throw new Error("名前は40文字以内にしてください");
@@ -740,6 +740,25 @@ async function createCoach(secret, commonPassword, name, isManager) {
 
     loginId = "sanda.60";
     sortOrder = 0;
+
+  } else if (requestedLoginId) {
+    if (!/^sanda\.\d{1,3}$/.test(requestedLoginId)) {
+      throw new Error("指定ログインIDは sanda.数字 の形式で入力してください");
+    }
+
+    loginId = requestedLoginId;
+
+    if (coaches.some(c => c.login_id === loginId)) {
+      throw new Error(`ログインID ${loginId} はすでに指導者に登録されています`);
+    }
+
+    const maxSortOrder = coaches.reduce(
+      (max, c) => Math.max(max, Number(c.sort_order) || 0),
+      0
+    );
+
+    sortOrder = maxSortOrder + 100;
+
   } else {
     let max = 0;
 
@@ -901,7 +920,6 @@ export async function onRequest(context) {
     const body = await request.json();
     const action = body.action;
 
-    /* ログインIDからメールアドレスを解決 */
     if (action === "resolve") {
       const loginId = String(body.loginId || "").trim().toLowerCase();
 
@@ -922,7 +940,6 @@ export async function onRequest(context) {
       return json({ email: found.email });
     }
 
-    /* ログインユーザー確認 */
     const authHeader = request.headers.get("Authorization") || "";
     const token = authHeader.replace(/^Bearer\s+/i, "");
 
@@ -955,10 +972,6 @@ export async function onRequest(context) {
 
     const retirement = await retireExpiredCohorts(secret);
 
-    /* ---------------------------------
-       既存の管理者操作
-    --------------------------------- */
-
     if (action === "retire_16") {
       return json({
         success: true,
@@ -966,7 +979,6 @@ export async function onRequest(context) {
       });
     }
 
-    // イベントと関連データをまとめて削除
     if (action === "delete_event") {
       const eventId = String(body.eventId || "");
 
@@ -988,7 +1000,6 @@ export async function onRequest(context) {
       return json(result);
     }
 
-    // イベント情報・対象選手を編集
     if (action === "update_event") {
       const eventId = String(body.eventId || "");
       const title = String(body.title || "").trim();
@@ -1262,12 +1273,14 @@ export async function onRequest(context) {
       const commonPassword = String(env.COMMON_LOGIN_PASSWORD || "");
       const name = String(body.name || "");
       const isManager = body.isManager === true;
+      const loginId = String(body.loginId || "");
 
       const result = await createCoach(
         secret,
         commonPassword,
         name,
-        isManager
+        isManager,
+        loginId
       );
 
       return json(result);
