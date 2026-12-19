@@ -641,8 +641,14 @@ function eventStatus(ev){
 function coachResponseFor(eventId,coachId){
   return coachResponses.find(r=>r.event_id===eventId&&r.coach_id===coachId);
 }
+
+/* 欠席の場合は移動方法が不要なので、回答済みと判定する */
 function coachIsComplete(r){
-  return !!(r&&r.attendance_status&&r.travel_mode);
+  return !!(
+    r&&
+    r.attendance_status&&
+    (r.attendance_status==="欠席"||r.travel_mode)
+  );
 }
 
 /* 保護者向け・全体集計 */
@@ -776,6 +782,10 @@ function renderPublicCoachSummary(ev){
     if(r?.attendance_status==="欠席")absent++;
     if(r?.attendance_status==="未定")undecided++;
 
+    const travelText=r?.attendance_status==="欠席"
+      ?"－"
+      :(r?.travel_mode||"未回答");
+
     return `
       <div class="public-household">
         <strong>${esc(c.name)}
@@ -784,7 +794,7 @@ function renderPublicCoachSummary(ev){
           </span>
         </strong>
         <div>出欠：${esc(r?.attendance_status||"未回答")}</div>
-        <div>移動方法：${esc(r?.travel_mode||"未回答")}</div>
+        <div>移動方法：${esc(travelText)}</div>
       </div>
     `;
   }).join("");
@@ -1197,9 +1207,12 @@ function renderPublicHouseholdAnswers(ev){
   </div>`;
 }
 
+/* 指導者の回答画面 */
 function renderCoachEvent(ev){
   const r=coachResponseFor(ev.id,coach.id)||{};
   const done=coachIsComplete(r),locked=deadlinePassed(ev);
+  const absent=r.attendance_status==="欠席";
+
   return `<div class="event">
     <span class="status ${done?"done":""}">${done?"回答済み":"未回答"}</span>
     <h3>${esc(ev.title)}</h3>
@@ -1210,14 +1223,16 @@ function renderCoachEvent(ev){
     <div class="person">
       <strong>指導者の出欠回答</strong>
       <label>出欠</label>
-      <select id="coachAttendance_${esc(ev.id)}" ${locked?"disabled":""}>
+      <select id="coachAttendance_${esc(ev.id)}"
+        ${locked?"disabled":""}
+        onchange="toggleCoachTravel('${esc(ev.id)}')">
         <option value="">選択してください</option>
         <option value="参加" ${r.attendance_status==="参加"?"selected":""}>参加</option>
         <option value="欠席" ${r.attendance_status==="欠席"?"selected":""}>欠席</option>
         <option value="未定" ${r.attendance_status==="未定"?"selected":""}>未定</option>
       </select>
       <label>移動方法</label>
-      <select id="coachTravel_${esc(ev.id)}" ${locked?"disabled":""}>
+      <select id="coachTravel_${esc(ev.id)}" ${locked||absent?"disabled":""}>
         <option value="">選択してください</option>
         <option value="配車" ${r.travel_mode==="配車"?"selected":""}>配車</option>
         <option value="自走" ${r.travel_mode==="自走"?"selected":""}>自走</option>
@@ -1228,6 +1243,20 @@ function renderCoachEvent(ev){
     </div>
   </div>`;
 }
+
+/* 欠席なら移動方法を空欄にして選択不可にする */
+function toggleCoachTravel(eventId){
+  const attendance=el("coachAttendance_"+eventId).value;
+  const travel=el("coachTravel_"+eventId);
+
+  if(attendance==="欠席"){
+    travel.value="";
+    travel.disabled=true;
+  }else{
+    travel.disabled=false;
+  }
+}
+
 function toggleCapacity(id){
   const choice=el("vehicle_"+id).value,input=el("capacity_"+id);
   input.disabled=choice!=="true";if(choice!=="true")input.value="";
@@ -1264,23 +1293,59 @@ async function saveHouseholdAnswer(eventId){
   finally{button.disabled=false;button.textContent="回答をまとめて保存";}
 }
 
+/* 指導者の回答保存 */
 async function saveCoachAnswer(eventId){
   const ev=events.find(e=>e.id===eventId);
   if(!ev||deadlinePassed(ev)){alert("回答期限を過ぎています。");return;}
-  const button=el("coachSave_"+eventId);button.disabled=true;button.textContent="保存中…";
+
+  const button=el("coachSave_"+eventId);
+  button.disabled=true;
+  button.textContent="保存中…";
+
   try{
     const attendanceStatus=el("coachAttendance_"+eventId).value;
-    const travelMode=el("coachTravel_"+eventId).value;
+
+    /* 欠席なら移動方法は空文字。それ以外は選択必須 */
+    const travelMode=attendanceStatus==="欠席"
+      ?""
+      :el("coachTravel_"+eventId).value;
+
     const comment=el("coachComment_"+eventId).value.trim();
-    if(!attendanceStatus)throw new Error("出欠を選択してください。");
-    if(!travelMode)throw new Error("移動方法を選択してください。");
+
+    if(!attendanceStatus){
+      throw new Error("出欠を選択してください。");
+    }
+
+    if(attendanceStatus!=="欠席"&&!travelMode){
+      throw new Error("移動方法を選択してください。");
+    }
+
     const old=coachResponseFor(eventId,coach.id);
-    const data={event_id:eventId,coach_id:coach.id,attendance_status:attendanceStatus,travel_mode:travelMode,comment,updated_at:new Date().toISOString()};
-    const result=old?await db.from("coach_responses").update(data).eq("event_id",eventId).eq("coach_id",coach.id):await db.from("coach_responses").insert(data);
+
+    const data={
+      event_id:eventId,
+      coach_id:coach.id,
+      attendance_status:attendanceStatus,
+      travel_mode:travelMode,
+      comment,
+      updated_at:new Date().toISOString()
+    };
+
+    const result=old
+      ?await db.from("coach_responses").update(data).eq("event_id",eventId).eq("coach_id",coach.id)
+      :await db.from("coach_responses").insert(data);
+
     if(result.error)throw result.error;
-    alert("回答を保存しました。");await refresh();
-  }catch(e){alert("保存エラー："+e.message);}
-  finally{button.disabled=false;button.textContent="回答を保存";}
+
+    alert("回答を保存しました。");
+    await refresh();
+
+  }catch(e){
+    alert("保存エラー："+e.message);
+  }finally{
+    button.disabled=false;
+    button.textContent="回答を保存";
+  }
 }
 
 function renderAdminSummary(ev,target){
@@ -1337,11 +1402,12 @@ function renderAdminCoachSummary(ev){
   return `<div class="coach-section"><h4>監督・指導者の回答</h4>`+
     ordered.map(c=>{
       const r=coachResponseFor(ev.id,c.id),done=coachIsComplete(r);
+      const travelText=r?.attendance_status==="欠席"?"－":(r?.travel_mode||"未回答");
       return `<div class="coach-card">
         <span class="status ${done?"done":""}">${done?"回答済み":"未回答"}</span>
         <h4>${esc(c.name)}${c.login_id==="sanda.60"?"（監督）":""}</h4>
         <div class="summary-line">出欠：${esc(r?.attendance_status||"未回答")}</div>
-        <div class="summary-line">移動方法：${esc(r?.travel_mode||"未回答")}</div>
+        <div class="summary-line">移動方法：${esc(travelText)}</div>
         ${r?.comment?`<div class="comment-box">${esc(r.comment)}</div>`:""}
       </div>`;
     }).join("")+"</div>";
@@ -1539,7 +1605,8 @@ window.login=login;window.logout=logout;window.togglePassword=togglePassword;
 window.selectCohort=selectCohort;window.selectAllPlayers=selectAllPlayers;window.clearPlayers=clearPlayers;
 window.toggleSiblingMode=toggleSiblingMode;window.registerNewPlayer=registerNewPlayer;
 window.toggleCapacity=toggleCapacity;window.saveHouseholdAnswer=saveHouseholdAnswer;
-window.saveCoachAnswer=saveCoachAnswer;window.bulkCreateParentAccounts=bulkCreateParentAccounts;
+window.saveCoachAnswer=saveCoachAnswer;window.toggleCoachTravel=toggleCoachTravel;
+window.bulkCreateParentAccounts=bulkCreateParentAccounts;
 window.loadAccounts=loadAccounts;window.changeAccountStatus=changeAccountStatus;
 window.deletePlayer=deletePlayer;window.closeAccountModal=closeAccountModal;
 window.createManager=createManager;window.registerCoach=registerCoach;
