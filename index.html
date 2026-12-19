@@ -239,6 +239,7 @@ const db=window.supabase.createClient(SUPABASE_URL,SUPABASE_KEY);
 let user=null,profile=null,coach=null;
 let players=[],links=[],events=[],targets=[],attendance=[],vehicles=[];
 let coaches=[],coachResponses=[];
+let authTransitioning=false;
 
 function el(id){return document.getElementById(id)}
 function msg(id,text,type="error"){
@@ -272,40 +273,73 @@ async function accountApi(action,extra={}){
   return data;
 }
 
+/* ログイン */
 async function login(){
   msg("loginMsg","");
+
   const loginId=el("email").value.trim().toLowerCase();
   const password=el("password").value;
-  if(!loginId||!password){msg("loginMsg","ログインIDとパスワードを入力してください。");return;}
+
+  if(!loginId||!password){
+    msg("loginMsg","ログインIDとパスワードを入力してください。");
+    return;
+  }
+
   try{
     let email=loginId;
+
     if(!loginId.includes("@")){
       const result=await accountApi("resolve",{loginId});
       email=result.email;
     }
-    const {data,error}=await db.auth.signInWithPassword({email,password});
+
+    // 認証イベントによる重複読み込みを防止
+    authTransitioning=true;
+
+    const {error}=await db.auth.signInWithPassword({email,password});
     if(error)throw error;
-    user=data.user;
-    await refresh();
-  }catch(e){msg("loginMsg","ログインエラー："+e.message);}
+
+    // ログインしたアカウントの状態でページを再読み込み
+    window.location.reload();
+
+  }catch(e){
+    authTransitioning=false;
+    msg("loginMsg","ログインエラー："+e.message);
+  }
 }
 
+/* ログアウト */
 async function logout(){
   closeAccountModal();
+
+  authTransitioning=true;
+
   const {error}=await db.auth.signOut();
-  if(error){alert("ログアウトエラー："+error.message);return;}
-  user=null;profile=null;coach=null;
-  el("app").classList.add("hidden");
-  el("login").classList.remove("hidden");
+
+  if(error){
+    authTransitioning=false;
+    alert("ログアウトエラー："+error.message);
+    return;
+  }
+
+  // 前の利用者の表示や入力状態を残さない
+  window.location.reload();
 }
 
+/* ログイン後のデータ読み込み */
 async function refresh(){
   try{
     const session=await db.auth.getSession();
     user=session.data.session?.user||null;
+
     if(!user){
+      profile=null;
+      coach=null;
+      players=[];links=[];events=[];targets=[];attendance=[];vehicles=[];
+      coaches=[];coachResponses=[];
       el("login").classList.remove("hidden");
       el("app").classList.add("hidden");
+      el("adminArea").classList.add("hidden");
       return;
     }
 
@@ -332,6 +366,7 @@ async function refresh(){
       db.from("attendance_responses").select("*"),
       db.from("vehicle_responses").select("*")
     ]);
+
     for(const r of results){if(r.error)throw r.error;}
     [players,links,events,targets,attendance,vehicles]=results.map(r=>r.data||[]);
 
@@ -351,6 +386,7 @@ async function refresh(){
 
     el("login").classList.add("hidden");
     el("app").classList.remove("hidden");
+
     el("account").textContent=isAdmin()?(user.email||"管理者"):isCoach()?coach.name+"（"+coach.login_id+"）":"保護者アカウント";
     el("role").textContent=isAdmin()?"管理者":isCoach()?"指導者":"保護者";
     el("adminArea").classList.toggle("hidden",!isAdmin());
@@ -360,14 +396,17 @@ async function refresh(){
       renderAccountPlayers();
       renderCoachManagement();
     }
+
     renderEvents();
     msg("adminMsg","イベント作成の準備ができています。","small");
+
     if(isAdmin())await loadAccounts(false);
 
   }catch(e){
     console.error(e);
     el("login").classList.remove("hidden");
     el("app").classList.add("hidden");
+    el("adminArea").classList.add("hidden");
     msg("loginMsg","読み込みエラー："+e.message);
   }
 }
@@ -756,7 +795,7 @@ async function registerCoach(){
   button.disabled=true;button.textContent="登録中…";
   try{
     const result=await accountApi("coach_create",{name,isManager:false});
-    msg("coachMsg","指導者を登録しました。\n氏名："+name+"\nログインID："+result.coach.login_id,"success");
+    msg("coachMsg","指導者を登録しました。\n氏名："+name+"\nログインID："+(result.coach?.login_id||result.login_id||result.loginId||"登録済み指導者一覧で確認してください"),"success");
     el("newCoachName").value="";
     await loadCoaches();
   }catch(e){msg("coachMsg","指導者登録エラー："+e.message,"error");}
@@ -868,13 +907,24 @@ window.createManager=createManager;window.registerCoach=registerCoach;
 window.changeCoachStatus=changeCoachStatus;window.loadCoaches=loadCoaches;
 
 el("createEventButton").addEventListener("click",createEvent);
-db.auth.onAuthStateChange((_event,session)=>{
+
+/* 認証状態の変化を監視 */
+db.auth.onAuthStateChange((event,session)=>{
+  if(authTransitioning)return;
+
   user=session?.user||null;
-  if(user)setTimeout(()=>refresh(),0);
-  else{
-    closeAccountModal();el("app").classList.add("hidden");el("login").classList.remove("hidden");
+
+  if(event==="SIGNED_OUT"){
+    window.location.reload();
+    return;
+  }
+
+  if(event==="SIGNED_IN"){
+    setTimeout(()=>refresh(),0);
   }
 });
+
+/* 初回アクセス時に保存済みログイン状態を確認 */
 refresh();
 </script>
 </body>
