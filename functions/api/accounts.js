@@ -619,15 +619,22 @@ async function listPlayersAndAccounts(secret) {
     const profile = householdId ? profileMap.get(householdId) : null;
     const account = profile ? userMap.get(profile.user_id) : null;
 
+    const playerActive = p.is_active !== false;
+
     return {
       player_id: p.id,
       cohort: p.cohort,
       jersey_number: p.jersey_number,
       full_name: p.full_name,
-      player_active: p.is_active !== false,
+      player_active: playerActive,
       household_id: householdId,
       user_id: account?.id || null,
-      login_id: `sanda.${String(p.jersey_number)}`,
+
+      // 非アクティブ選手にはログインIDを表示しない
+      login_id: playerActive
+        ? `sanda.${String(p.jersey_number)}`
+        : "",
+
       account_active: account ? !isBanned(account) : false,
       account_exists: !!account,
       is_admin: !!profile?.is_admin
