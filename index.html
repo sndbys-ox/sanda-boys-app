@@ -897,7 +897,7 @@ async function saveEventEdit(){
     if(!eventDate)throw new Error("イベント日付を入力してください。");
     if(!deadline)throw new Error("回答期限を入力してください。");
     if(!playerIds.length)throw new Error("対象選手を1人以上選択してください。");
-    await accountApi("admin_update_event",{eventId,title,eventDate,location,notes,deadline,requiresVehicle,playerIds});
+    await accountApi("update_event",{eventId,title,eventDate,location,notes,deadline,requiresVehicle,playerIds});
     msg("editEventMsg","イベントを更新しました。","success");
     el("eventEditModal").classList.add("hidden");
     await refresh();
