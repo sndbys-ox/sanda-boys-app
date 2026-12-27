@@ -652,7 +652,7 @@ function myPlayers(){
   return players.filter(p=>ids.includes(String(p.id)));
 }
 function responseFor(eventId,playerId){
-  return attendance.find(a=>a.event_id===eventId&&a.player_id===playerId);
+  return attendance.find(a=>String(a.event_id)===String(eventId)&&String(a.player_id)===String(playerId));
 }
 function vehicleFor(eventId){
   return vehicles.find(v=>v.event_id===eventId&&v.household_id===profile?.household_id);
@@ -1018,8 +1018,9 @@ async function saveHouseholdAnswer(eventId){
     if(!relevant.length)throw new Error("対象選手が見つかりません。");
     const now=new Date().toISOString();
     for(const p of relevant){
-      const old=responseFor(eventId,p.id),data={event_id:eventId,player_id:p.id,father_status:father,mother_status:mother,updated_at:now};
-      const r=old?await db.from("attendance_responses").update(data).eq("event_id",eventId).eq("player_id",p.id):await db.from("attendance_responses").insert(data);
+      const data={event_id:eventId,player_id:p.id,father_status:father,mother_status:mother,updated_at:now};
+      // 既存回答があれば更新、なければ追加。判定ズレによる主キー重複を防ぐ。
+      const r=await db.from("attendance_responses").upsert(data,{onConflict:"event_id,player_id"});
       if(r.error)throw r.error;
     }
     const oldVehicle=vehicleFor(eventId);
