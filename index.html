@@ -1,3 +1,4 @@
+
 <!DOCTYPE html>
 <html lang="ja">
 <head>
@@ -101,8 +102,6 @@ details summary{cursor:pointer;font-weight:600;padding:7px 0}
 }
 .edit-player-list{max-height:360px;overflow-y:auto;border:1px solid #e1e6ea;border-radius:8px;padding:5px;margin-top:8px}
 .edit-help{background:#eef5f9;border-radius:8px;padding:10px;font-size:13px;color:#36566b;margin:10px 0}
-
-/* 保護者向け集計結果の折りたたみ */
 .public-results{
   margin-top:14px;
   border:1px solid #dce3e8;
@@ -127,8 +126,6 @@ details summary{cursor:pointer;font-weight:600;padding:7px 0}
 .public-results[open]>summary::after{content:"－"}
 .public-results-content{padding:0 12px 10px}
 .public-results-content .public-answers:first-child{margin-top:8px}
-
-/* 月ごとのイベント表示 */
 .event-month{margin:14px 0 20px}
 .event-month>summary{list-style:none;cursor:pointer;padding:13px 14px;background:#eaf0f4;border-radius:9px;color:#174b70;font-size:15px;font-weight:700;display:flex;align-items:center;gap:10px}
 .event-month>summary::-webkit-details-marker{display:none}
@@ -147,8 +144,6 @@ details summary{cursor:pointer;font-weight:600;padding:7px 0}
   font-size:15px;
   font-weight:700;
 }
-
-/* 過去イベント全体の折りたたみ */
 .past-events-group{
   margin:14px 0 20px;
   border:1px solid #cfdbe3;
@@ -173,8 +168,6 @@ details summary{cursor:pointer;font-weight:600;padding:7px 0}
 }
 .past-events-group[open]>summary::after{content:"－"}
 .past-events-content{padding:1px 12px 10px}
-
-/* 過去イベントの月ごとの折りたたみ */
 .event-month.past{
   border:1px solid #dce3e8;
   border-radius:10px;
@@ -200,8 +193,6 @@ details summary{cursor:pointer;font-weight:600;padding:7px 0}
 .event-month.past[open]>summary::after{content:"－"}
 .event-month-count{font-size:12px;font-weight:500;color:#657782;margin-left:auto}
 .event-month-content{padding:1px 12px 8px}
-
-/* 過去イベントの個別詳細折りたたみ */
 .past-event-detail{
   border:1px solid #dce3e8;
   border-radius:9px;
@@ -234,7 +225,6 @@ details summary{cursor:pointer;font-weight:600;padding:7px 0}
 .past-event-content .event{margin:8px 0}
 .past-event-content .event h3,
 .past-event-content .event .event-date{display:none}
-
 @media(max-width:600px){
   .modal-panel{padding:12px;max-height:94vh}
   .modal-header{top:-12px}
@@ -247,11 +237,9 @@ details summary{cursor:pointer;font-weight:600;padding:7px 0}
 <p>日程・出欠・配車回答</p>
 </header>
 <main>
-
 <section id="authLoading" class="card">
   <p style="text-align:center;margin:8px 0">ログイン状態を確認しています…</p>
 </section>
-
 <section id="login" class="card hidden">
 <h2>ログイン</h2>
 <label>ログインID（保護者・指導者）／メールアドレス（管理者）</label>
@@ -264,7 +252,6 @@ details summary{cursor:pointer;font-weight:600;padding:7px 0}
 <button type="button" onclick="login()">ログイン</button>
 <p id="loginMsg" class="error"></p>
 </section>
-
 <section id="app" class="hidden">
 <div class="card">
 <div class="row">
@@ -275,9 +262,7 @@ details summary{cursor:pointer;font-weight:600;padding:7px 0}
 <button type="button" class="secondary" onclick="logout()">ログアウト</button>
 </div>
 </div>
-
 <section id="adminArea" class="hidden">
-
 <div class="card">
 <h2>管理者：イベント作成</h2>
 <label>イベント名</label>
@@ -302,7 +287,6 @@ details summary{cursor:pointer;font-weight:600;padding:7px 0}
 <button type="button" id="createEventButton">イベントを作成</button>
 <p id="adminMsg" class="small" aria-live="polite">イベント作成の準備ができています。</p>
 </div>
-
 <div class="card">
 <h2>管理者：新入団選手の登録</h2>
 <div class="notice">
@@ -346,7 +330,6 @@ details summary{cursor:pointer;font-weight:600;padding:7px 0}
 <button type="button" id="registerPlayerButton" onclick="registerNewPlayer()">新入団選手を登録</button>
 <p id="newPlayerMsg" class="small" aria-live="polite"></p>
 </div>
-
 <div class="card">
 <h2>管理者：保護者アカウント管理</h2>
 <div class="notice">
@@ -368,14 +351,12 @@ details summary{cursor:pointer;font-weight:600;padding:7px 0}
 <p class="small">選手ごとの登録状況・ログインID・世帯アカウントの状態を確認できます。</p>
 </div>
 </section>
-
 <section class="card">
 <h2>イベント一覧</h2>
 <div id="events"></div>
 </section>
 </section>
 </main>
-
 <div id="accountModal" class="modal-backdrop hidden" onclick="closeAccountModal(event)">
 <div class="modal-panel" role="dialog" aria-modal="true">
 <div class="modal-header">
@@ -387,14 +368,12 @@ details summary{cursor:pointer;font-weight:600;padding:7px 0}
 <div id="accountList"><p class="small">一覧を読み込んでください。</p></div>
 </div>
 </div>
-
 <div id="eventEditModal" class="modal-backdrop hidden" onclick="closeEventEditor(event)">
 <div class="modal-panel" role="dialog" aria-modal="true">
 <div class="modal-header">
 <h2>イベントを編集</h2>
 <button type="button" class="modal-close" onclick="closeEventEditor()">閉じる ✕</button>
 </div>
-
 <input type="hidden" id="editEventId">
 <label>イベント名</label>
 <input id="editEventTitle" maxlength="100" placeholder="イベント名">
@@ -425,7 +404,6 @@ details summary{cursor:pointer;font-weight:600;padding:7px 0}
 </div>
 </div>
 </div>
-
 <script>
 'use strict';
 
@@ -456,8 +434,6 @@ function isCoach(){return !!coach}
 function togglePassword(){
   const p=el("password");p.type=p.type==="password"?"text":"password";
 }
-
-/* 認証状態に応じた画面切り替え */
 function showAuthLoading(){
   el("authLoading").classList.remove("hidden");
   el("login").classList.add("hidden");
@@ -474,7 +450,6 @@ function showAppScreen(){
   el("login").classList.add("hidden");
   el("app").classList.remove("hidden");
 }
-
 async function accountApi(action,extra={}){
   const sessionResult=await db.auth.getSession();
   const token=sessionResult.data.session?.access_token;
@@ -487,43 +462,34 @@ async function accountApi(action,extra={}){
   if(!response.ok)throw new Error(data.error||"アカウント操作に失敗しました");
   return data;
 }
-
-/* ログイン */
 async function login(){
   msg("loginMsg","");
   const loginId=el("email").value.trim().toLowerCase();
   const password=el("password").value;
-
   if(!loginId||!password){
     msg("loginMsg","ログインIDとパスワードを入力してください。");
     return;
   }
-
   try{
     let email=loginId;
     if(!loginId.includes("@")){
       const result=await accountApi("resolve",{loginId});
       email=result.email;
     }
-
     authTransitioning=true;
     const {error}=await db.auth.signInWithPassword({email,password});
     if(error)throw error;
     window.location.reload();
-
   }catch(e){
     authTransitioning=false;
     showLoginScreen();
     msg("loginMsg","ログインエラー："+e.message);
   }
 }
-
-/* ログアウト */
 async function logout(){
   closeAccountModal();
   authTransitioning=true;
   const {error}=await db.auth.signOut();
-
   if(error){
     authTransitioning=false;
     alert("ログアウトエラー："+error.message);
@@ -531,8 +497,6 @@ async function logout(){
   }
   window.location.reload();
 }
-
-/* ログイン後のデータ読み込み */
 async function refresh(){
   showAuthLoading();
   try{
@@ -554,9 +518,7 @@ async function refresh(){
       if(!coach.is_active)throw new Error("この指導者アカウントは停止されています。");
     }
     if(isAdmin())await accountApi("retire_16");
-
     if(isCoach()){
-      // 指導者はイベント情報だけを取得。選手・世帯・出欠・配車データにはアクセスしない。
       const er=await db.from("events").select("*").is("archived_at",null).order("event_date");
       if(er.error)throw er.error;
       events=er.data||[];
@@ -573,7 +535,6 @@ async function refresh(){
       for(const r of results){if(r.error)throw r.error;}
       [players,links,events,targets,attendance,vehicles]=results.map(r=>r.data||[]);
     }
-
     showAppScreen();
     el("account").textContent=isAdmin()?(user.email||"管理者"):isCoach()?"指導者（共通アカウント）":"保護者アカウント";
     el("role").textContent=isAdmin()?"管理者":isCoach()?"指導者（予定閲覧のみ）":"保護者";
@@ -591,7 +552,6 @@ async function refresh(){
     msg("loginMsg","読み込みエラー："+e.message);
   }
 }
-
 function renderPlayerChoices(){
   const node=el("playerChoices");if(!node)return;
   node.innerHTML=players.map(p=>`
@@ -619,7 +579,6 @@ function toggleSiblingMode(){
   el("siblingSelectArea").classList.toggle("hidden",!yes);
   el("newPasswordArea").classList.toggle("hidden",yes);
 }
-
 async function registerNewPlayer(){
   const button=el("registerPlayerButton");button.disabled=true;button.textContent="登録中…";
   msg("newPlayerMsg","新入団選手を登録しています…","small");
@@ -644,7 +603,6 @@ async function registerNewPlayer(){
   }catch(e){msg("newPlayerMsg","登録エラー："+e.message,"error");}
   finally{button.disabled=false;button.textContent="新入団選手を登録";}
 }
-
 function myPlayers(){
   if(isAdmin())return players;
   if(!profile?.household_id)return [];
@@ -684,8 +642,6 @@ function eventStatus(ev){
   const v=vehicleFor(ev.id);
   return v&&typeof v.is_available==="boolean"?"回答済み":"未回答";
 }
-
-/* 保護者向け・全体集計 */
 function renderPublicSummary(ev){
   const households=targetHouseholds(ev.id),needsVehicle=ev.requires_vehicle!==false;
   let answered=0,father=0,mother=0,cars=0,seats=0,siblings=0;
@@ -715,9 +671,6 @@ function renderPublicSummary(ev){
     <p class="small">※選手本人の人数は含みません。参加人数は父・母・兄弟姉妹の合計です。</p>
   </div>`;
 }
-
-/* 保護者向け・指導者の出欠と配車集計 */
-/* イベントカード */
 function renderEventCard(ev){
   if(isCoach()){
     return `<div class="event">
@@ -748,30 +701,23 @@ function renderEventCard(ev){
     `}
   </div>`;
 }
-
-/* 保護者向けの集計結果をまとめて折りたたむ */
 function renderParentPublicResults(ev){
   return `
     <details class="public-results">
       <summary>みんなの回答・集計結果を見る</summary>
       <div class="public-results-content">
         ${renderPublicSummary(ev)}
-        
         ${renderPublicHouseholdAnswers(ev)}
       </div>
     </details>
   `;
 }
-
-/* 日付を日本時間の年月日で取得 */
 function localDateString(date=new Date()){
   const year=date.getFullYear();
   const month=String(date.getMonth()+1).padStart(2,"0");
   const day=String(date.getDate()).padStart(2,"0");
   return `${year}-${month}-${day}`;
 }
-
-/* イベント一覧：実施日の翌日から過去イベントへ */
 function renderEvents(){
   const node=el("events");if(!node)return;
   if(!events.length){node.innerHTML='<p class="small">イベントはまだありません。</p>';return;}
@@ -787,7 +733,6 @@ function renderEvents(){
   });
   group(pastEvents,pastGrouped);group(upcomingEvents,upcomingGrouped);
   const monthLabel=month=>{const [y,m]=month.split("-");return Number(y)+"年"+Number(m)+"月";};
-
   let pastHtml="";
   if(pastEvents.length){
     const months=[...pastGrouped.keys()].sort((a,b)=>b.localeCompare(a));
@@ -802,7 +747,6 @@ function renderEvents(){
     }).join("");
     pastHtml=`<details class="past-events-group"><summary>過去のイベント <span class="event-month-count">${pastEvents.length}件</span></summary><div class="past-events-content">${monthHtml}</div></details>`;
   }
-
   const months=[...upcomingGrouped.keys()].sort();
   const upcomingHtml=months.map(month=>{
     const list=upcomingGrouped.get(month).sort((a,b)=>String(a.event_date).localeCompare(String(b.event_date)));
@@ -815,8 +759,6 @@ function renderEvents(){
   node.innerHTML=upcomingHtml+pastHtml;
   if(!upcomingHtml&&!pastHtml)node.innerHTML='<p class="small">イベントはまだありません。</p>';
 }
-
-/* イベント編集 */
 function toDateTimeLocal(value){
   if(!value)return "";
   const date=new Date(value);
@@ -824,19 +766,16 @@ function toDateTimeLocal(value){
   const local=new Date(date.getTime()-date.getTimezoneOffset()*60000);
   return local.toISOString().slice(0,16);
 }
-
 function renderEditPlayerChoices(selectedIds=[]){
   const selected=new Set(selectedIds.map(String));
   const node=el("editPlayerChoices");
   if(!node)return;
-
   node.innerHTML=players.map(p=>`
     <label class="player">
       <input type="checkbox" class="editTargetPlayer" value="${esc(p.id)}" ${selected.has(String(p.id))?"checked":""}>
       ${esc(p.cohort)}期　背番号${esc(p.jersey_number)}　${esc(p.full_name)}
     </label>
   `).join("");
-
   const cohorts=[...new Set(players.map(p=>p.cohort))].sort((a,b)=>Number(a)-Number(b));
   el("editCohortButtons").innerHTML=cohorts.map(c=>
     `<button type="button" class="secondary" onclick="selectEditCohort('${esc(c)}')">${c}期を選択</button>`
@@ -850,7 +789,6 @@ function selectEditCohort(cohort){
 }
 function selectAllEditPlayers(){document.querySelectorAll(".editTargetPlayer").forEach(c=>c.checked=true);}
 function clearEditPlayers(){document.querySelectorAll(".editTargetPlayer").forEach(c=>c.checked=false);}
-
 function openEventEditor(eventId){
   if(!isAdmin()){
     alert("管理者のみ操作できます。");
@@ -861,7 +799,6 @@ function openEventEditor(eventId){
     alert("イベントが見つかりません。画面を更新してください。");
     return;
   }
-
   el("editEventId").value=ev.id;
   el("editEventTitle").value=ev.title||"";
   el("editEventDate").value=ev.event_date||"";
@@ -869,7 +806,6 @@ function openEventEditor(eventId){
   el("editEventDeadline").value=ev.response_deadline?localDateString(new Date(ev.response_deadline)):"";
   el("editEventRequiresVehicle").checked=ev.requires_vehicle!==false;
   el("editEventNotes").value=ev.notes||"";
-
   const selectedIds=targets.filter(t=>String(t.event_id)===String(eventId)).map(t=>t.player_id);
   renderEditPlayerChoices(selectedIds);
   msg("editEventMsg","変更内容を入力してください。","small");
@@ -881,7 +817,6 @@ function closeEventEditor(event){
   if(event&&event.target!==el("eventEditModal"))return;
   el("eventEditModal").classList.add("hidden");
 }
-
 async function saveEventEdit(){
   const button=el("saveEventEditButton");button.disabled=true;button.textContent="保存中…";
   msg("editEventMsg","変更を保存しています…","small");
@@ -905,8 +840,6 @@ async function saveEventEdit(){
   }catch(e){msg("editEventMsg","更新エラー："+e.message,"error");}
   finally{button.disabled=false;button.textContent="変更を保存";}
 }
-
-/* イベントと関連データをまとめて削除（管理者専用） */
 async function deleteEvent(eventId){
   if(!isAdmin()){
     alert("管理者のみ操作できます。");
@@ -917,7 +850,6 @@ async function deleteEvent(eventId){
     alert("イベントが見つかりません。画面を更新してください。");
     return;
   }
-
   const confirmed=confirm(
     "「"+ev.title+"」を削除しますか？\n\n"+
     "このイベントに関する以下のデータもすべて削除されます。\n"+
@@ -926,10 +858,8 @@ async function deleteEvent(eventId){
     "削除したデータは元に戻せません。\n本当に削除しますか？"
   );
   if(!confirmed)return;
-
   const button=el("deleteEvent_"+eventId);
   if(button){button.disabled=true;button.textContent="削除中…";}
-
   try{
     await accountApi("delete_event",{eventId});
     alert("イベントと関連する回答データを削除しました。");
@@ -939,15 +869,12 @@ async function deleteEvent(eventId){
     if(button){button.disabled=false;button.textContent="このイベントを削除";}
   }
 }
-
 function statusOptions(value){
   return `<option value="">未回答</option>
     <option value="参加" ${value==="参加"?"selected":""}>参加</option>
     <option value="欠席" ${value==="欠席"?"selected":""}>欠席</option>
     <option value="未定" ${value==="未定"?"selected":""}>未定</option>`;
 }
-
-/* 自分の家庭の回答欄 */
 function renderParentAnswers(ev,mine,locked){
   const v=vehicleFor(ev.id)||{},needsVehicle=ev.requires_vehicle!==false;
   const first=mine[0],a=first?responseFor(ev.id,first.id)||{}:{};
@@ -971,8 +898,6 @@ function renderParentAnswers(ev,mine,locked){
     ${locked?'<p class="small">回答期限を過ぎています。</p>':`<button type="button" id="save_${esc(ev.id)}" onclick="saveHouseholdAnswer('${esc(ev.id)}')">回答をまとめて保存</button>`}
   </div>`;
 }
-
-/* 全家庭の回答一覧（保護者向け・閲覧専用） */
 function renderPublicHouseholdAnswers(ev){
   const households=targetHouseholds(ev.id),needsVehicle=ev.requires_vehicle!==false;
   if(!households.length)return `<div class="public-answers"><h4>みんなの回答</h4><p class="small">対象世帯はありません。</p></div>`;
@@ -991,51 +916,126 @@ function renderPublicHouseholdAnswers(ev){
   }).join("");
   return `<div class="public-answers"><h4>みんなの回答</h4><p class="small">全家庭の回答を確認できます。他の家庭の回答は閲覧のみです。</p>${rows}</div>`;
 }
-
-/* 指導者の回答画面 */
 function toggleCapacity(id){
   const choice=el("vehicle_"+id).value,input=el("capacity_"+id);
   input.disabled=choice!=="true";
   if(choice!=="true")input.value="";
 }
 
+/* 回答保存：配車不要でも兄弟姉妹人数・コメントは保存する */
 async function saveHouseholdAnswer(eventId){
   const ev=events.find(e=>String(e.id)===String(eventId));
-  if(!ev||(!isAdmin()&&deadlinePassed(ev))){alert("回答期限を過ぎています。");return;}
-  const button=el("save_"+eventId);button.disabled=true;button.textContent="保存中…";
+  if(!ev||(!isAdmin()&&deadlinePassed(ev))){
+    alert("回答期限を過ぎています。");
+    return;
+  }
+
+  const button=el("save_"+eventId);
+  if(!button)return;
+
+  button.disabled=true;
+  button.textContent="保存中…";
+
   try{
-    const father=el("father_"+eventId).value,mother=el("mother_"+eventId).value;
+    const father=el("father_"+eventId).value;
+    const mother=el("mother_"+eventId).value;
+
     const needsVehicle=ev.requires_vehicle!==false;
     const choice=needsVehicle?el("vehicle_"+eventId).value:null;
     const capacity=needsVehicle?el("capacity_"+eventId).value:null;
-    const siblingCount=el("siblingCount_"+eventId).value,comment=el("comment_"+eventId).value.trim();
-    if(!father||!mother)throw new Error("父・母それぞれの出欠を選択してください。");
-    if(needsVehicle&&choice==="")throw new Error("配車の可・不可を選択してください。");
-    if(needsVehicle&&choice==="true"&&(!capacity||Number(capacity)<1||Number(capacity)>20))throw new Error("配車可能人数を1〜20人で入力してください。");
-    if(siblingCount===""||!Number.isInteger(Number(siblingCount))||Number(siblingCount)<0||Number(siblingCount)>20)throw new Error("兄弟姉妹の参加人数は0〜20人で入力してください。");
-    const mine=myPlayers(),targeted=targetPlayers(eventId);
-    const relevant=mine.filter(p=>targeted.some(t=>String(t.id)===String(p.id)));
-    if(!relevant.length)throw new Error("対象選手が見つかりません。");
-    const now=new Date().toISOString();
-    for(const p of relevant){
-      const data={event_id:eventId,player_id:p.id,father_status:father,mother_status:mother,updated_at:now};
-      // 既存回答があれば更新、なければ追加。判定ズレによる主キー重複を防ぐ。
-      const r=await db.from("attendance_responses").upsert(data,{onConflict:"event_id,player_id"});
-      if(r.error)throw r.error;
-    }
-    const oldVehicle=vehicleFor(eventId);
-    const vehicleData={event_id:eventId,household_id:profile.household_id,
-      is_available:needsVehicle?(choice==="true"||choice==="false"?choice==="true":null):null,
-      capacity:needsVehicle&&choice==="true"?Number(capacity):null,
-      sibling_count:Number(siblingCount),comment,updated_at:now};
-    const vr=oldVehicle?await db.from("vehicle_responses").update(vehicleData).eq("event_id",eventId).eq("household_id",profile.household_id):await db.from("vehicle_responses").insert(vehicleData);
-    if(vr.error)throw vr.error;
-    alert("回答をまとめて保存しました。");await refresh();
-  }catch(e){alert("保存エラー："+e.message);}
-  finally{button.disabled=false;button.textContent="回答をまとめて保存";}
-}
 
-/* 指導者の回答保存 */
+    const siblingCount=el("siblingCount_"+eventId).value;
+    const comment=el("comment_"+eventId).value.trim();
+
+    if(!father||!mother){
+      throw new Error("父・母それぞれの出欠を選択してください。");
+    }
+
+    if(needsVehicle&&choice!=="true"&&choice!=="false"){
+      throw new Error("配車の可・不可を選択してください。");
+    }
+
+    if(needsVehicle&&choice==="true"&&
+      (!capacity||!Number.isInteger(Number(capacity))||Number(capacity)<1||Number(capacity)>20)){
+      throw new Error("配車可能人数を1〜20人で入力してください。");
+    }
+
+    if(siblingCount===""||
+      !Number.isInteger(Number(siblingCount))||
+      Number(siblingCount)<0||
+      Number(siblingCount)>20){
+      throw new Error("兄弟姉妹の参加人数は0〜20人で入力してください。");
+    }
+
+    const mine=myPlayers();
+    const targeted=targetPlayers(eventId);
+
+    const relevant=mine.filter(p=>
+      targeted.some(t=>String(t.id)===String(p.id))
+    );
+
+    if(!relevant.length){
+      throw new Error("対象選手が見つかりません。");
+    }
+
+    const now=new Date().toISOString();
+
+    for(const p of relevant){
+      const data={
+        event_id:eventId,
+        player_id:p.id,
+        father_status:father,
+        mother_status:mother,
+        updated_at:now
+      };
+
+      const result=await db
+        .from("attendance_responses")
+        .upsert(data,{onConflict:"event_id,player_id"});
+
+      if(result.error)throw result.error;
+    }
+
+    const oldVehicle=vehicleFor(eventId);
+
+    const vehicleData={
+      event_id:eventId,
+      household_id:profile.household_id,
+      is_available:needsVehicle?(choice==="true"):null,
+      capacity:needsVehicle&&choice==="true"?Number(capacity):null,
+      sibling_count:Number(siblingCount),
+      comment,
+      updated_at:now
+    };
+
+    let vehicleResult;
+
+    if(oldVehicle){
+      vehicleResult=await db
+        .from("vehicle_responses")
+        .update(vehicleData)
+        .eq("event_id",eventId)
+        .eq("household_id",profile.household_id);
+    }else{
+      vehicleResult=await db
+        .from("vehicle_responses")
+        .insert(vehicleData);
+    }
+
+    if(vehicleResult.error)throw vehicleResult.error;
+
+    alert("回答をまとめて保存しました。");
+    await refresh();
+
+  }catch(e){
+    console.error(e);
+    alert("保存エラー："+e.message);
+
+  }finally{
+    button.disabled=false;
+    button.textContent="回答をまとめて保存";
+  }
+}
 function renderAdminSummary(ev,target){
   const households=targetHouseholds(ev.id),needsVehicle=ev.requires_vehicle!==false;
   const cohortData=new Map(),unanswered=[],comments=[];
@@ -1070,7 +1070,6 @@ function renderAdminSummary(ev,target){
     ${summary}<div class="summary-cohort"><strong>全体合計</strong><div class="summary-line">参加人数合計：${total}人（選手本人は含みません）</div>${needsVehicle?`<div class="summary-line">配車可能台数：${carsTotal}台</div>`:""}</div></div>
     <h4>未回答の世帯</h4>${notAnswered}<h4>保護者からのコメント</h4>${commentHtml}${householdDetails}</details>`;
 }
-
 function renderHouseholdDetails(ev,households){
   if(!households.length)return "";
   const needsVehicle=ev.requires_vehicle!==false;
@@ -1086,8 +1085,6 @@ function renderHouseholdDetails(ev,households){
   }).join("");
   return `<div><h4>世帯ごとの回答詳細</h4>${rows}</div>`;
 }
-
-/* イベント作成 */
 async function createEvent(){
   const button=el("createEventButton");
   msg("adminMsg","イベントを登録しています…","small");
@@ -1121,24 +1118,18 @@ async function createEvent(){
     console.error(e);msg("adminMsg","作成エラー："+e.message,"error");
   }finally{button.disabled=false;button.textContent="イベントを作成";}
 }
-
-/* 指導者アカウント管理 */
-/* 指導者登録：ログインIDと氏名を管理者が指定 */
-/* 保護者アカウント一括作成 */
 async function bulkCreateParentAccounts(){
   const button=el("bulkCreateButton"),details=el("bulkAccountDetails");
   if(!isAdmin()){alert("管理者ではありません。");return;}
   const password=el("sharedPassword").value;
   if(password.length<8){alert("共通パスワードは8文字以上にしてください。");return;}
   if(!confirm("現役選手の全世帯を確認し、未作成の世帯だけアカウントを作成します。\n作成済みアカウントは変更しません。\n\n実行してよろしいですか？"))return;
-
   button.disabled=true;
   button.textContent="一括作成中…";
   details.classList.add("hidden");
   details.textContent="";
   let offset=0,created=0,skipped=0,failed=0,total=0;
   const errors=[];
-
   try{
     while(true){
       msg("bulkAccountMsg","一括作成中です…\n処理済み："+offset+"世帯"+(total?"／全"+total+"世帯":""),"small");
@@ -1155,7 +1146,6 @@ async function bulkCreateParentAccounts(){
       if(!Number.isFinite(nextOffset)||nextOffset<=offset)throw new Error("処理位置が正しく更新されませんでした。");
       offset=nextOffset;
     }
-
     msg("bulkAccountMsg","一括作成が完了しました！\n対象世帯："+total+"世帯\n新規作成："+created+"世帯\n既存・対象外："+skipped+"世帯\nエラー："+failed+"世帯",failed?"error":"success");
     if(errors.length){
       details.textContent="【失敗した世帯の詳細】\n\n"+errors.join("\n\n");
@@ -1170,18 +1160,15 @@ async function bulkCreateParentAccounts(){
     button.textContent="残りの保護者アカウントを一括作成";
   }
 }
-
 function openAccountModal(){el("accountModal").classList.remove("hidden");}
 function closeAccountModal(event){
   if(event&&event.target!==el("accountModal"))return;
   el("accountModal").classList.add("hidden");
 }
-
 async function loadAccounts(showModal=true){
   const node=el("accountList");
   if(showModal)openAccountModal();
   node.innerHTML='<p class="small">読み込み中…</p>';
-
   try{
     if(!isAdmin())throw new Error("管理者ではありません。");
     const result=await accountApi("list"),rows=result.players||[];
@@ -1189,7 +1176,6 @@ async function loadAccounts(showModal=true){
       node.innerHTML='<p class="small">登録されている選手はいません。</p>';
       return;
     }
-
     rows.sort((a,b)=>Number(a.cohort)-Number(b.cohort)||Number(a.jersey_number)-Number(b.jersey_number));
     const shownHouseholds=new Set();
     const body=rows.map(p=>{
@@ -1211,7 +1197,6 @@ async function loadAccounts(showModal=true){
       }else if(hasAccount){
         accountAction='<span class="account-shared">同一世帯で共有</span>';
       }
-
       return `<tr class="${active?"":"inactive-row"}">
         <td>${esc(p.cohort)}期</td><td>${esc(p.jersey_number)}</td><td>${esc(p.full_name)}</td>
         <td class="account-login">${esc(p.login_id)}</td>
@@ -1220,7 +1205,6 @@ async function loadAccounts(showModal=true){
         <button type="button" class="danger" ${active?"":"disabled"} onclick="deletePlayer('${esc(p.player_id)}','${esc(p.full_name)}')">${active?"削除":"削除済み"}</button></td>
       </tr>`;
     }).join("");
-
     node.innerHTML=`<div class="account-table-wrap"><table class="account-table">
       <thead><tr><th>期</th><th>背番号</th><th>選手氏名</th><th>ログインID</th><th>選手・アカウント状態</th><th>操作・削除</th></tr></thead>
       <tbody>${body}</tbody></table></div>
@@ -1229,7 +1213,6 @@ async function loadAccounts(showModal=true){
     node.innerHTML=`<p class="error">${esc(e.message)}</p>`;
   }
 }
-
 async function deletePlayer(playerId,fullName){
   const confirmed=confirm("「"+fullName+"」を選手一覧から削除しますか？\n\n・現役選手一覧から外れます\n・過去のイベントや出欠履歴は残ります\n・兄弟姉妹がいる場合、その世帯アカウントは残ります\n\nこの操作を実行しますか？");
   if(!confirmed)return;
@@ -1253,7 +1236,6 @@ async function changeAccountStatus(userId,active){
     alert("操作エラー："+e.message);
   }
 }
-
 window.login=login;
 window.logout=logout;
 window.togglePassword=togglePassword;
@@ -1276,14 +1258,10 @@ window.saveEventEdit=saveEventEdit;
 window.selectEditCohort=selectEditCohort;
 window.selectAllEditPlayers=selectAllEditPlayers;
 window.clearEditPlayers=clearEditPlayers;
-
 el("createEventButton").addEventListener("click",createEvent);
-
-/* 認証状態の変化を監視 */
 db.auth.onAuthStateChange((event,session)=>{
   if(authTransitioning)return;
   user=session?.user||null;
-
   if(event==="SIGNED_OUT"){
     window.location.reload();
     return;
@@ -1292,8 +1270,6 @@ db.auth.onAuthStateChange((event,session)=>{
     setTimeout(()=>refresh(),0);
   }
 });
-
-/* 初回アクセス時に保存済みログイン状態を確認 */
 refresh();
 </script>
 </body>
