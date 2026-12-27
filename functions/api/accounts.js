@@ -69,7 +69,6 @@ function isBanned(user) {
 async function isProtectedAdminAccount(secret, user) {
   if (!user) return false;
 
-  // 管理者のメールアドレスは必ず保護
   if (
     String(user.email || "").toLowerCase() ===
     ADMIN_EMAIL.toLowerCase()
@@ -77,7 +76,6 @@ async function isProtectedAdminAccount(secret, user) {
     return true;
   }
 
-  // DB上の管理者権限も確認
   const profiles = await api(
     `/rest/v1/profiles?user_id=eq.${encodeURIComponent(user.id)}&select=is_admin,household_id`,
     secret
@@ -93,7 +91,6 @@ async function isProtectedAdminAccount(secret, user) {
 async function isLegacyCoachLogin(secret, loginId, user) {
   if (!user) return false;
 
-  // 共通指導者アカウントは対象外
   if (
     loginId === SHARED_COACH_LOGIN_ID ||
     String(user.email || "").toLowerCase() ===
@@ -102,12 +99,10 @@ async function isLegacyCoachLogin(secret, loginId, user) {
     return false;
   }
 
-  // 管理者アカウントは絶対に対象外
   if (await isProtectedAdminAccount(secret, user)) {
     return false;
   }
 
-  // 保護者世帯に紐づくアカウントは対象外
   const profiles = await api(
     `/rest/v1/profiles?user_id=eq.${encodeURIComponent(user.id)}&select=user_id,household_id,is_admin`,
     secret
@@ -121,7 +116,6 @@ async function isLegacyCoachLogin(secret, loginId, user) {
     return false;
   }
 
-  // 指導者テーブルにログインIDが登録されているか確認
   const byLoginId = await api(
     `/rest/v1/coaches?login_id=eq.${encodeURIComponent(loginId)}&select=id,user_id`,
     secret
@@ -131,7 +125,6 @@ async function isLegacyCoachLogin(secret, loginId, user) {
     return true;
   }
 
-  // 指導者テーブルにユーザーIDが登録されているか確認
   const byUserId = await api(
     `/rest/v1/coaches?user_id=eq.${encodeURIComponent(user.id)}&select=id`,
     secret
@@ -141,7 +134,10 @@ async function isLegacyCoachLogin(secret, loginId, user) {
 }
 
 /* ---------------------------------
-   年度・期の自動判定
+   日本時間・年度・期の自動判定
+
+   毎年3月1日が年度切り替え日
+   1月・2月は前年の年度として扱う
 --------------------------------- */
 
 function getJapanDate() {
@@ -168,17 +164,29 @@ function getJapanDate() {
 function getSeasonRules() {
   const today = getJapanDate();
 
-  const incomingCohort = today.year - 2008;
-  const retireThrough = incomingCohort - 3;
+  // 3月1日から新年度。それより前は前年の年度を維持
+  const seasonYear =
+    today.month >= 3 ? today.year : today.year - 1;
 
+  const incomingCohort = seasonYear - 2008;
+
+  // 3月1日より前は、3期前をまだ引退させない
+  // 3月1日以降は、3期前までを引退対象にする
+  const retireThrough =
+    incomingCohort - 3;
+
+  const incomingOpen = today.month >= 3;
+
+  // 背番号重複チェック対象
+  // 新年度前：現役の3期
+  // 新年度後：新年度の3期
   const duplicateCohorts = [
     incomingCohort - 2,
     incomingCohort - 1,
     incomingCohort
   ];
 
-  const incomingOpen = today.month >= 2;
-
+  // 登録可能な期
   const allowedCohorts = [
     incomingCohort - 2,
     incomingCohort - 1
@@ -190,6 +198,7 @@ function getSeasonRules() {
 
   return {
     today,
+    seasonYear,
     incomingCohort,
     retireThrough,
     duplicateCohorts,
@@ -207,7 +216,7 @@ function validateRecruitCohort(cohort) {
   ) {
     throw new Error(
       `現在登録できるのは${rules.allowedCohorts.join("・")}期です。` +
-      `新しい期（${rules.incomingCohort}期）の登録は2月1日からです。`
+      `新しい期（${rules.incomingCohort}期）の登録は3月1日からです。`
     );
   }
 
@@ -278,7 +287,6 @@ async function ensureSharedCoachAccount(secret, commonPassword) {
     );
   }
 
-  // 共通アカウントのcoaches登録を確認
   const existingByUser = await api(
     `/rest/v1/coaches?user_id=eq.${encodeURIComponent(user.id)}&select=id,user_id,login_id,is_active`,
     secret
@@ -303,7 +311,6 @@ async function ensureSharedCoachAccount(secret, commonPassword) {
     );
 
   } else {
-    // 既存のログインIDとの重複確認
     const existingByLogin = await api(
       `/rest/v1/coaches?login_id=eq.${encodeURIComponent(SHARED_COACH_LOGIN_ID)}&select=id,user_id`,
       secret
@@ -751,28 +758,35 @@ async function addSibling(secret, cohort, jersey, fullName, siblingPlayerId) {
 
 /* ---------------------------------
    毎年の卒団処理
+
+   3月1日より前は、その年度の引退処理をしない。
+   3月1日以降は3期前までを引退扱いにする。
 --------------------------------- */
 
 async function retireExpiredCohorts(secret) {
   const rules = getSeasonRules();
-  const retireThrough = rules.retireThrough;
 
+  // 1月・2月は前年の年度を維持する
+  // 3月1日以降に初めて新年度の引退処理を行う
   const oldPlayers = await api(
-    `/rest/v1/players?cohort=lte.${retireThrough}&is_active=eq.true&select=id,cohort`,
+    `/rest/v1/players?cohort=lte.${rules.retireThrough}&is_active=eq.true&select=id,cohort`,
     secret
   );
 
   if (!oldPlayers.length) {
     return {
       retired: true,
-      retired_through: retireThrough,
+      retired_through: rules.retireThrough,
       retired_count: 0,
-      households_checked: 0
+      households_checked: 0,
+      season_year: rules.seasonYear,
+      incoming_cohort: rules.incomingCohort,
+      season_started: rules.incomingOpen
     };
   }
 
   await api(
-    `/rest/v1/players?cohort=lte.${retireThrough}&is_active=eq.true`,
+    `/rest/v1/players?cohort=lte.${rules.retireThrough}&is_active=eq.true`,
     secret,
     {
       method: "PATCH",
@@ -798,9 +812,12 @@ async function retireExpiredCohorts(secret) {
 
   return {
     retired: true,
-    retired_through: retireThrough,
+    retired_through: rules.retireThrough,
     retired_count: oldPlayers.length,
-    households_checked: householdIds.length
+    households_checked: householdIds.length,
+    season_year: rules.seasonYear,
+    incoming_cohort: rules.incomingCohort,
+    season_started: rules.incomingOpen
   };
 }
 
@@ -977,7 +994,6 @@ export async function onRequest(context) {
         return json({ error: "ログインIDを確認してください" }, 400);
       }
 
-      // 指導者共通アカウント
       if (isSharedCoach) {
         const result = await ensureSharedCoachAccount(
           secret,
@@ -996,7 +1012,6 @@ export async function onRequest(context) {
         return json({ email: found.email });
       }
 
-      // 保護者・過去の個別指導者アカウント確認
       const users = await getUsers(secret);
 
       const found = users.find(u =>
@@ -1009,7 +1024,6 @@ export async function onRequest(context) {
         }, 404);
       }
 
-      // 過去の個別指導者アカウントはログイン拒否
       const legacyCoach = await isLegacyCoachLogin(
         secret,
         loginId,
@@ -1059,6 +1073,7 @@ export async function onRequest(context) {
       return json({ error: "管理者権限がありません" }, 403);
     }
 
+    // 管理者の操作時に年度切り替え処理を確認・実行
     const retirement = await retireExpiredCohorts(secret);
 
     if (action === "retire_16") {
@@ -1424,7 +1439,6 @@ export async function onRequest(context) {
         }, 400);
       }
 
-      // 管理者メールアドレスも二重に保護
       const targetUsers = await getUsers(secret);
       const targetUser = targetUsers.find(u => u.id === userId);
 
