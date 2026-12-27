@@ -846,7 +846,13 @@ async function listPlayersAndAccounts(secret) {
   const profileMap = new Map(profiles.map(x => [x.household_id, x]));
   const userMap = new Map(users.map(x => [x.id, x]));
 
-  const rows = players.map(p => {
+  // テスト用の削除済み「山田太郎」だけ一覧から除外する。
+  // 選手データ・世帯データ・認証アカウントは削除しない。
+  const visiblePlayers = players.filter(p =>
+    !(p.full_name === "山田太郎" && p.is_active === false)
+  );
+
+  const rows = visiblePlayers.map(p => {
     const householdId = linkMap.get(p.id) || null;
     const profile = householdId ? profileMap.get(householdId) : null;
     const account = profile ? userMap.get(profile.user_id) : null;
