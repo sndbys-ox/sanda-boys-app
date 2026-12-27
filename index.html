@@ -33,7 +33,8 @@ button:disabled{opacity:.5;cursor:not-allowed}
 .event h3{margin:0 0 7px}
 .event-date{font-weight:bold;color:#20547c}
 .status{float:right;font-size:12px;background:#e7edf2;padding:4px 8px;border-radius:6px}
-.status.done{background:#e1f3e7;color:#17633c}
+.status.done{background:#eee;color:#666}
+.status.unanswered{background:#fde8e7;color:#b42318}
 .status.out{background:#eee;color:#666}
 .person{padding:10px 0;border-top:1px solid #eee}
 .person strong{display:block;margin-bottom:6px}
@@ -53,9 +54,6 @@ hr{border:0;border-top:1px solid #eee;margin:14px 0}
 .summary-line{font-size:13px;margin:4px 0}
 .comment-box{background:#f5f7f8;border-radius:7px;padding:9px;margin:7px 0;font-size:13px;white-space:pre-wrap}
 details summary{cursor:pointer;font-weight:600;padding:7px 0}
-.coach-card{border:1px solid #dce3e8;border-radius:8px;padding:11px;margin:8px 0}
-.coach-card h4{margin:0 0 6px}
-.coach-section{border-top:2px solid #dce3e8;margin-top:14px;padding-top:8px}
 .detail-row{padding:9px 0;border-top:1px solid #eee;font-size:13px}
 .detail-row strong{display:block;margin-bottom:4px}
 .account-table-wrap{overflow-x:auto;margin-top:12px}
@@ -132,6 +130,14 @@ details summary{cursor:pointer;font-weight:600;padding:7px 0}
 
 /* 月ごとのイベント表示 */
 .event-month{margin:14px 0 20px}
+.event-month>summary{list-style:none;cursor:pointer;padding:13px 14px;background:#eaf0f4;border-radius:9px;color:#174b70;font-size:15px;font-weight:700;display:flex;align-items:center;gap:10px}
+.event-month>summary::-webkit-details-marker{display:none}
+.event-month>summary::after{content:"＋";font-size:18px;margin-left:auto}
+.event-month[open]>summary::after{content:"－"}
+.event-month-status{font-size:12px;font-weight:700;padding:4px 8px;border-radius:6px;white-space:nowrap}
+.event-month-status.done{background:#eee;color:#666}
+.event-month-status.unanswered{background:#fde8e7;color:#b42318}
+.event-month-content{padding:1px 8px 8px}
 .event-month-title{
   margin:0;
   padding:12px 14px;
@@ -281,7 +287,9 @@ details summary{cursor:pointer;font-weight:600;padding:7px 0}
 <label>場所</label>
 <input id="eventLocation" placeholder="グラウンド名など">
 <label>回答期限</label>
-<input id="eventDeadline" type="datetime-local">
+<input id="eventDeadline" type="date">
+<label class="player"><input id="eventRequiresVehicle" type="checkbox" checked> 配車回答が必要</label>
+<p class="small">チェックを外すと、このイベントでは配車の回答は不要になります。</p>
 <label>連絡事項（任意）</label>
 <textarea id="eventNotes" rows="2"></textarea>
 <h3>対象選手</h3>
@@ -340,26 +348,6 @@ details summary{cursor:pointer;font-weight:600;padding:7px 0}
 </div>
 
 <div class="card">
-<h2>管理者：指導者アカウント管理</h2>
-<div class="notice">
-監督のログインIDは sanda.60、氏名は「高司監督」で固定です。その他の指導者は、管理者がログインIDと氏名を指定して登録します。保護者と同じ共通パスワードを使用します。
-</div>
-<div id="managerArea"></div>
-<hr>
-<h3>その他の指導者を登録</h3>
-<label>ログインID</label>
-<input id="newCoachLoginId" placeholder="例：sanda.100">
-<label>指導者氏名</label>
-<input id="newCoachName" placeholder="例：西村 和久">
-<button type="button" id="registerCoachButton" onclick="registerCoach()">指導者を登録</button>
-<p id="coachMsg" class="small" aria-live="polite"></p>
-<hr>
-<h3>登録済み指導者</h3>
-<button type="button" class="secondary" onclick="loadCoaches()">指導者一覧を更新</button>
-<div id="coachList"><p class="small">読み込み中…</p></div>
-</div>
-
-<div class="card">
 <h2>管理者：保護者アカウント管理</h2>
 <div class="notice">
 通常は新入団選手の登録機能を使ってください。一括作成は、選手・世帯を先に登録してある場合の予備機能です。
@@ -415,7 +403,9 @@ details summary{cursor:pointer;font-weight:600;padding:7px 0}
 <label>場所</label>
 <input id="editEventLocation" placeholder="グラウンド名など">
 <label>回答期限</label>
-<input id="editEventDeadline" type="datetime-local">
+<input id="editEventDeadline" type="date">
+<label class="player"><input id="editEventRequiresVehicle" type="checkbox"> 配車回答が必要</label>
+<p class="small">チェックを外すと、このイベントでは配車の回答は不要になります。</p>
 <label>連絡事項（任意）</label>
 <textarea id="editEventNotes" rows="3"></textarea>
 <h3>対象選手</h3>
@@ -445,7 +435,7 @@ const db=window.supabase.createClient(SUPABASE_URL,SUPABASE_KEY);
 
 let user=null,profile=null,coach=null;
 let players=[],links=[],events=[],targets=[],attendance=[],vehicles=[];
-let coaches=[],coachResponses=[];
+
 let authTransitioning=false;
 
 function el(id){return document.getElementById(id)}
@@ -545,25 +535,17 @@ async function logout(){
 /* ログイン後のデータ読み込み */
 async function refresh(){
   showAuthLoading();
-
   try{
     const session=await db.auth.getSession();
     user=session.data.session?.user||null;
-
     if(!user){
-      profile=null;
-      coach=null;
+      profile=null;coach=null;
       players=[];links=[];events=[];targets=[];attendance=[];vehicles=[];
-      coaches=[];coachResponses=[];
-      showLoginScreen();
-      return;
+      showLoginScreen();return;
     }
-
     const p=await db.from("profiles").select("*").eq("user_id",user.id).maybeSingle();
     if(p.error)throw p.error;
-    profile=p.data||null;
-    coach=null;
-
+    profile=p.data||null;coach=null;
     if(!profile){
       const c=await db.from("coaches").select("*").eq("user_id",user.id).maybeSingle();
       if(c.error)throw c.error;
@@ -571,59 +553,38 @@ async function refresh(){
       if(!coach)throw new Error("アカウント情報が見つかりません。管理者に確認してください。");
       if(!coach.is_active)throw new Error("この指導者アカウントは停止されています。");
     }
-
     if(isAdmin())await accountApi("retire_16");
 
-    const results=await Promise.all([
-      db.from("players").select("*").eq("is_active",true).order("cohort").order("jersey_number"),
-      db.from("player_households").select("*"),
-      db.from("events").select("*").is("archived_at",null).order("event_date"),
-      db.from("event_targets").select("*"),
-      db.from("attendance_responses").select("*"),
-      db.from("vehicle_responses").select("*")
-    ]);
-
-    for(const r of results){if(r.error)throw r.error;}
-    [players,links,events,targets,attendance,vehicles]=results.map(r=>r.data||[]);
-
-    if(isAdmin()){
-      await loadCoaches(false);
-      const cr=await db.from("coach_responses").select("*");
-      if(cr.error)throw cr.error;
-      coachResponses=cr.data||[];
-    }else if(isCoach()){
-      const cr=await db.from("coach_responses").select("*").eq("coach_id",coach.id);
-      if(cr.error)throw cr.error;
-      coachResponses=cr.data||[];
-      coaches=[coach];
+    if(isCoach()){
+      // 指導者はイベント情報だけを取得。選手・世帯・出欠・配車データにはアクセスしない。
+      const er=await db.from("events").select("*").is("archived_at",null).order("event_date");
+      if(er.error)throw er.error;
+      events=er.data||[];
+      players=[];links=[];targets=[];attendance=[];vehicles=[];
     }else{
-      const [coachResult,responseResult]=await Promise.all([
-        db.from("coaches").select("*").eq("is_active",true),
-        db.from("coach_responses").select("*")
+      const results=await Promise.all([
+        db.from("players").select("*").eq("is_active",true).order("cohort").order("jersey_number"),
+        db.from("player_households").select("*"),
+        db.from("events").select("*").is("archived_at",null).order("event_date"),
+        db.from("event_targets").select("*"),
+        db.from("attendance_responses").select("*"),
+        db.from("vehicle_responses").select("*")
       ]);
-      if(coachResult.error)throw coachResult.error;
-      if(responseResult.error)throw responseResult.error;
-      coaches=coachResult.data||[];
-      coachResponses=responseResult.data||[];
+      for(const r of results){if(r.error)throw r.error;}
+      [players,links,events,targets,attendance,vehicles]=results.map(r=>r.data||[]);
     }
 
     showAppScreen();
-
-    el("account").textContent=isAdmin()?(user.email||"管理者"):isCoach()?coach.name+"（"+coach.login_id+"）":"保護者アカウント";
-    el("role").textContent=isAdmin()?"管理者":isCoach()?"指導者":"保護者";
+    el("account").textContent=isAdmin()?(user.email||"管理者"):isCoach()?"指導者（共通アカウント）":"保護者アカウント";
+    el("role").textContent=isAdmin()?"管理者":isCoach()?"指導者（予定閲覧のみ）":"保護者";
     el("adminArea").classList.toggle("hidden",!isAdmin());
-
     if(isAdmin()){
       renderPlayerChoices();
       renderAccountPlayers();
-      renderCoachManagement();
     }
-
     renderEvents();
     msg("adminMsg","イベント作成の準備ができています。","small");
-
     if(isAdmin())await loadAccounts(false);
-
   }catch(e){
     console.error(e);
     showLoginScreen();
@@ -715,170 +676,73 @@ function eventStatus(ev){
   const mine=myPlayers(),targeted=targetPlayers(ev.id);
   const relevant=mine.filter(p=>targeted.some(t=>String(t.id)===String(p.id)));
   if(!relevant.length)return "対象外";
-  const complete=relevant.every(p=>{
+  const attendanceComplete=relevant.every(p=>{
     const a=responseFor(ev.id,p.id);return a&&a.father_status&&a.mother_status;
   });
+  if(!attendanceComplete)return "未回答";
+  if(ev.requires_vehicle===false)return "回答済み";
   const v=vehicleFor(ev.id);
-  return complete&&v&&typeof v.is_available==="boolean"?"回答済み":"未回答";
-}
-function coachResponseFor(eventId,coachId){
-  return coachResponses.find(r=>r.event_id===eventId&&r.coach_id===coachId);
-}
-function coachIsComplete(r){
-  return !!(
-    r&&
-    r.attendance_status&&
-    (r.attendance_status==="欠席"||r.travel_mode)
-  );
+  return v&&typeof v.is_available==="boolean"?"回答済み":"未回答";
 }
 
 /* 保護者向け・全体集計 */
 function renderPublicSummary(ev){
-  const households=targetHouseholds(ev.id);
+  const households=targetHouseholds(ev.id),needsVehicle=ev.requires_vehicle!==false;
   let answered=0,father=0,mother=0,cars=0,seats=0,siblings=0;
-
   for(const h of households){
     const a=responseFor(ev.id,h.players[0].id)||{};
-    const v=vehicles.find(x=>
-      String(x.event_id)===String(ev.id)&&
-      String(x.household_id)===String(h.household_id)
-    );
-
+    const v=vehicles.find(x=>String(x.event_id)===String(ev.id)&&String(x.household_id)===String(h.household_id));
     if(a.father_status==="参加")father++;
     if(a.mother_status==="参加")mother++;
-
     if(v){
-      if(v.is_available===true){
-        cars++;
-        seats+=Number(v.capacity)||0;
-      }
+      if(v.is_available===true){cars++;seats+=Number(v.capacity)||0;}
       siblings+=Number(v.sibling_count)||0;
     }
-
-    const complete=!!(
-      a.father_status&&
-      a.mother_status&&
-      v&&typeof v.is_available==="boolean"
-    );
+    const complete=!!(a.father_status&&a.mother_status&&(!needsVehicle||(v&&typeof v.is_available==="boolean")));
     if(complete)answered++;
   }
-
-  const unanswered=households.length-answered;
   const total=father+mother+siblings;
-
-  return `
-    <div class="public-answers">
-      <h4>全体集計</h4>
-      <p class="small">
-        対象${households.length}世帯 ／
-        回答済み${answered}世帯 ／
-        未回答${unanswered}世帯
-      </p>
-      <div class="public-summary-grid">
-        <div class="public-summary-item">父の参加<strong>${father}人</strong></div>
-        <div class="public-summary-item">母の参加<strong>${mother}人</strong></div>
-        <div class="public-summary-item">配車可能<strong>${cars}台</strong></div>
-        <div class="public-summary-item">乗車可能人数<strong>${seats}人</strong></div>
-        <div class="public-summary-item">兄弟姉妹の参加<strong>${siblings}人</strong></div>
-        <div class="public-summary-item">参加人数合計<strong>${total}人</strong></div>
-      </div>
-      <p class="small">
-        ※選手本人の人数は含みません。
-        ※参加人数は父・母・兄弟姉妹の合計です。
-      </p>
+  return `<div class="public-answers">
+    <h4>全体集計</h4>
+    <p class="small">対象${households.length}世帯 ／ 回答済み${answered}世帯 ／ 未回答${households.length-answered}世帯</p>
+    <div class="public-summary-grid">
+      <div class="public-summary-item">父の参加<strong>${father}人</strong></div>
+      <div class="public-summary-item">母の参加<strong>${mother}人</strong></div>
+      ${needsVehicle?`<div class="public-summary-item">配車可能<strong>${cars}台</strong></div><div class="public-summary-item">乗車可能人数<strong>${seats}人</strong></div>`:""}
+      <div class="public-summary-item">兄弟姉妹の参加<strong>${siblings}人</strong></div>
+      <div class="public-summary-item">参加人数合計<strong>${total}人</strong></div>
     </div>
-  `;
+    <p class="small">※選手本人の人数は含みません。参加人数は父・母・兄弟姉妹の合計です。</p>
+  </div>`;
 }
 
 /* 保護者向け・指導者の出欠と配車集計 */
-function renderPublicCoachSummary(ev){
-  const ordered=[...coaches]
-    .filter(c=>c.is_active)
-    .sort((a,b)=>Number(a.sort_order)-Number(b.sort_order));
-
-  if(!ordered.length){
-    return `
-      <div class="public-answers">
-        <h4>指導者の回答</h4>
-        <p class="small">登録済みの指導者はいません。</p>
-      </div>
-    `;
-  }
-
-  let attended=0,absent=0,undecided=0,cars=0,selfDrive=0,unanswered=0;
-
-  const rows=ordered.map(c=>{
-    const r=coachResponseFor(ev.id,c.id);
-    const done=coachIsComplete(r);
-    if(!done)unanswered++;
-    if(r?.attendance_status==="参加"){
-      attended++;
-      if(r.travel_mode==="配車")cars++;
-      if(r.travel_mode==="自走")selfDrive++;
-    }
-    if(r?.attendance_status==="欠席")absent++;
-    if(r?.attendance_status==="未定")undecided++;
-
-    const travelText=r?.attendance_status==="欠席"?"－":(r?.travel_mode||"未回答");
-
-    return `
-      <div class="public-household">
-        <strong>${esc(c.name)}
-          <span class="status ${done?"done":""}">${done?"回答済み":"未回答"}</span>
-        </strong>
-        <div>出欠：${esc(r?.attendance_status||"未回答")}</div>
-        <div>移動方法：${esc(travelText)}</div>
-      </div>
-    `;
-  }).join("");
-
-  return `
-    <div class="public-answers">
-      <h4>指導者の出欠・配車集計</h4>
-      <p class="small">
-        対象${ordered.length}人 ／
-        回答済み${ordered.length-unanswered}人 ／
-        未回答${unanswered}人
-      </p>
-      <div class="public-summary-grid">
-        <div class="public-summary-item">参加<strong>${attended}人</strong></div>
-        <div class="public-summary-item">欠席<strong>${absent}人</strong></div>
-        <div class="public-summary-item">未定<strong>${undecided}人</strong></div>
-        <div class="public-summary-item">配車希望<strong>${cars}人</strong></div>
-        <div class="public-summary-item">自走<strong>${selfDrive}人</strong></div>
-        <div class="public-summary-item">未回答<strong>${unanswered}人</strong></div>
-      </div>
-      <h4>指導者ごとの回答</h4>
-      ${rows}
-      <p class="small">※配車希望・自走は、出欠が「参加」の指導者のみ集計しています。</p>
-    </div>
-  `;
-}
-
 /* イベントカード */
 function renderEventCard(ev){
-  if(isCoach())return renderCoachEvent(ev);
-
-  const status=eventStatus(ev);
-  const isOut=status==="対象外",isDone=status==="回答済み";
+  if(isCoach()){
+    return `<div class="event">
+      <h3>${esc(ev.title)}</h3>
+      <div class="event-date">${esc(dateText(ev.event_date))}</div>
+      <div>${esc(ev.location||"")}</div>
+      ${ev.notes?`<p>${esc(ev.notes)}</p>`:""}
+      <p class="small">回答期限：${esc(ev.response_deadline?new Date(ev.response_deadline).toLocaleDateString("ja-JP"):"未設定")}</p>
+    </div>`;
+  }
+  const status=eventStatus(ev),isOut=status==="対象外",isDone=status==="回答済み";
   const target=targetPlayers(ev.id);
   const mine=isAdmin()?target:target.filter(p=>myPlayers().some(m=>String(m.id)===String(p.id)));
   const locked=deadlinePassed(ev)&&!isAdmin();
-  const badge=status?`<span class="status ${isOut?"out":isDone?"done":""}">${status}</span>`:"";
-
+  const badge=status?`<span class="status ${isOut?"out":isDone?"done":"unanswered"}">${status}</span>`:"";
   return `<div class="event">${badge}
     <h3>${esc(ev.title)}</h3>
     <div class="event-date">${esc(dateText(ev.event_date))}</div>
     <div>${esc(ev.location||"")}</div>
     ${ev.notes?`<p>${esc(ev.notes)}</p>`:""}
-    <p class="small">回答期限：${esc(ev.response_deadline?new Date(ev.response_deadline).toLocaleString("ja-JP"):"未設定")}</p>
+    <p class="small">回答期限：${esc(ev.response_deadline?new Date(ev.response_deadline).toLocaleDateString("ja-JP"):"未設定")}</p>
     ${isAdmin()?renderAdminSummary(ev,target)+`
       <button type="button" onclick="openEventEditor('${esc(ev.id)}')">このイベントを編集</button>
       <button type="button" class="danger" id="deleteEvent_${esc(ev.id)}" onclick="deleteEvent('${esc(ev.id)}')">このイベントを削除</button>
-    `:isOut?`
-      <p class="small">このイベントはご家庭の対象選手がいません。</p>
-      ${renderParentPublicResults(ev)}
-    `:`
+    `:isOut?`<p class="small">このイベントはご家庭の対象選手がいません。</p>${renderParentPublicResults(ev)}`:`
       ${renderParentAnswers(ev,mine,locked)}
       ${renderParentPublicResults(ev)}
     `}
@@ -892,7 +756,7 @@ function renderParentPublicResults(ev){
       <summary>みんなの回答・集計結果を見る</summary>
       <div class="public-results-content">
         ${renderPublicSummary(ev)}
-        ${renderPublicCoachSummary(ev)}
+        
         ${renderPublicHouseholdAnswers(ev)}
       </div>
     </details>
@@ -910,116 +774,46 @@ function localDateString(date=new Date()){
 /* イベント一覧：実施日の翌日から過去イベントへ */
 function renderEvents(){
   const node=el("events");if(!node)return;
-  if(!events.length){
-    node.innerHTML='<p class="small">イベントはまだありません。</p>';
-    return;
-  }
-
-  const today=localDateString();
-  const pastEvents=[];
-  const upcomingEvents=[];
-  const pastGrouped=new Map();
-  const upcomingGrouped=new Map();
-
+  if(!events.length){node.innerHTML='<p class="small">イベントはまだありません。</p>';return;}
+  const today=localDateString(),pastEvents=[],upcomingEvents=[],pastGrouped=new Map(),upcomingGrouped=new Map();
   events.forEach(ev=>{
-    const eventDate=String(ev.event_date||"").slice(0,10);
-    if(!eventDate)return;
-
-    if(eventDate<today){
-      pastEvents.push(ev);
-    }else{
-      upcomingEvents.push(ev);
-    }
+    const d=String(ev.event_date||"").slice(0,10);if(!d)return;
+    (d<today?pastEvents:upcomingEvents).push(ev);
   });
-
-  pastEvents.forEach(ev=>{
+  const group=(arr,map)=>arr.forEach(ev=>{
     const month=String(ev.event_date).slice(0,7);
-    if(!pastGrouped.has(month))pastGrouped.set(month,[]);
-    pastGrouped.get(month).push(ev);
+    if(!map.has(month))map.set(month,[]);
+    map.get(month).push(ev);
   });
+  group(pastEvents,pastGrouped);group(upcomingEvents,upcomingGrouped);
+  const monthLabel=month=>{const [y,m]=month.split("-");return Number(y)+"年"+Number(m)+"月";};
 
-  upcomingEvents.forEach(ev=>{
-    const month=String(ev.event_date).slice(0,7);
-    if(!upcomingGrouped.has(month))upcomingGrouped.set(month,[]);
-    upcomingGrouped.get(month).push(ev);
-  });
-
-  const monthLabel=month=>{
-    const [year,monthNumber]=month.split("-");
-    return Number(year)+"年"+Number(monthNumber)+"月";
-  };
-
-  /* 過去イベント：月ごと、さらにイベントごとに折りたたむ */
   let pastHtml="";
   if(pastEvents.length){
-    const pastMonths=[...pastGrouped.keys()].sort((a,b)=>b.localeCompare(a));
-
-    const pastMonthHtml=pastMonths.map(month=>{
-      const monthEvents=pastGrouped.get(month)
-        .sort((a,b)=>String(b.event_date).localeCompare(String(a.event_date)));
-
-      const eventHtml=monthEvents.map(ev=>{
+    const months=[...pastGrouped.keys()].sort((a,b)=>b.localeCompare(a));
+    const monthHtml=months.map(month=>{
+      const list=pastGrouped.get(month).sort((a,b)=>String(b.event_date).localeCompare(String(a.event_date)));
+      const rows=list.map(ev=>{
         const status=eventStatus(ev);
-        const statusBadge=status
-          ?`<span class="status ${status==="回答済み"?"done":status==="対象外"?"out":""}">${status}</span>`
-          :"";
-
-        return `
-          <details class="past-event-detail">
-            <summary>
-              ${statusBadge}
-              <span class="past-event-title">${esc(ev.title)}</span>
-              <span class="past-event-date">${esc(dateText(ev.event_date))}</span>
-            </summary>
-            <div class="past-event-content">
-              ${renderEventCard(ev)}
-            </div>
-          </details>
-        `;
+        const cls=status==="回答済み"?"done":status==="未回答"?"unanswered":status==="対象外"?"out":"";
+        return `<details class="past-event-detail"><summary>${status?`<span class="status ${cls}">${status}</span>`:""}<span class="past-event-title">${esc(ev.title)}</span><span class="past-event-date">${esc(dateText(ev.event_date))}</span></summary><div class="past-event-content">${renderEventCard(ev)}</div></details>`;
       }).join("");
-
-      return `
-        <details class="event-month past">
-          <summary>
-            ${monthLabel(month)}
-            <span class="event-month-count">${monthEvents.length}件</span>
-          </summary>
-          <div class="event-month-content">${eventHtml}</div>
-        </details>
-      `;
+      return `<details class="event-month past"><summary>${monthLabel(month)}<span class="event-month-count">${list.length}件</span></summary><div class="event-month-content">${rows}</div></details>`;
     }).join("");
-
-    pastHtml=`
-      <details class="past-events-group">
-        <summary>過去のイベント <span class="event-month-count">${pastEvents.length}件</span></summary>
-        <div class="past-events-content">${pastMonthHtml}</div>
-      </details>
-    `;
+    pastHtml=`<details class="past-events-group"><summary>過去のイベント <span class="event-month-count">${pastEvents.length}件</span></summary><div class="past-events-content">${monthHtml}</div></details>`;
   }
 
-  /* 今日以降のイベント：これまでどおり月ごとに表示 */
-  const upcomingMonths=[...upcomingGrouped.keys()].sort();
-
-  const upcomingHtml=upcomingMonths.map(month=>{
-    const monthEvents=upcomingGrouped.get(month)
-      .sort((a,b)=>String(a.event_date).localeCompare(String(b.event_date)));
-
-    return `
-      <section class="event-month">
-        <h3 class="event-month-title">
-          ${monthLabel(month)}
-          <span class="event-month-count">${monthEvents.length}件</span>
-        </h3>
-        ${monthEvents.map(renderEventCard).join("")}
-      </section>
-    `;
+  const months=[...upcomingGrouped.keys()].sort();
+  const upcomingHtml=months.map(month=>{
+    const list=upcomingGrouped.get(month).sort((a,b)=>String(a.event_date).localeCompare(String(b.event_date)));
+    const statuses=list.map(eventStatus).filter(x=>x&&x!=="対象外");
+    const hasUnanswered=statuses.includes("未回答");
+    const statusHtml=!isAdmin()&&!isCoach()&&statuses.length
+      ?`<span class="event-month-status ${hasUnanswered?"unanswered":"done"}">${hasUnanswered?"未回答あり":"回答済み"}</span>`:"";
+    return `<details class="event-month"><summary>${monthLabel(month)}${statusHtml}<span class="event-month-count">${list.length}件</span></summary><div class="event-month-content">${list.map(renderEventCard).join("")}</div></details>`;
   }).join("");
-
-  node.innerHTML=pastHtml+upcomingHtml;
-
-  if(!pastHtml&&!upcomingHtml){
-    node.innerHTML='<p class="small">イベントはまだありません。</p>';
-  }
+  node.innerHTML=upcomingHtml+pastHtml;
+  if(!upcomingHtml&&!pastHtml)node.innerHTML='<p class="small">イベントはまだありません。</p>';
 }
 
 /* イベント編集 */
@@ -1072,7 +866,8 @@ function openEventEditor(eventId){
   el("editEventTitle").value=ev.title||"";
   el("editEventDate").value=ev.event_date||"";
   el("editEventLocation").value=ev.location||"";
-  el("editEventDeadline").value=toDateTimeLocal(ev.response_deadline);
+  el("editEventDeadline").value=ev.response_deadline?localDateString(new Date(ev.response_deadline)):"";
+  el("editEventRequiresVehicle").checked=ev.requires_vehicle!==false;
   el("editEventNotes").value=ev.notes||"";
 
   const selectedIds=targets.filter(t=>String(t.event_id)===String(eventId)).map(t=>t.player_id);
@@ -1088,46 +883,27 @@ function closeEventEditor(event){
 }
 
 async function saveEventEdit(){
-  const button=el("saveEventEditButton");
-  button.disabled=true;
-  button.textContent="保存中…";
+  const button=el("saveEventEditButton");button.disabled=true;button.textContent="保存中…";
   msg("editEventMsg","変更を保存しています…","small");
-
   try{
     if(!isAdmin())throw new Error("管理者ではありません。");
-    const eventId=el("editEventId").value;
-    const title=el("editEventTitle").value.trim();
-    const eventDate=el("editEventDate").value;
-    const location=el("editEventLocation").value.trim();
-    const deadline=el("editEventDeadline").value;
-    const notes=el("editEventNotes").value.trim();
+    const eventId=el("editEventId").value,title=el("editEventTitle").value.trim();
+    const eventDate=el("editEventDate").value,location=el("editEventLocation").value.trim();
+    const deadline=el("editEventDeadline").value,notes=el("editEventNotes").value.trim();
+    const requiresVehicle=el("editEventRequiresVehicle").checked;
     const playerIds=[...document.querySelectorAll(".editTargetPlayer:checked")].map(c=>c.value);
-
     if(!title)throw new Error("イベント名を入力してください。");
     if(title.length>100)throw new Error("イベント名は100文字以内にしてください。");
     if(!eventDate)throw new Error("イベント日付を入力してください。");
     if(!deadline)throw new Error("回答期限を入力してください。");
     if(!playerIds.length)throw new Error("対象選手を1人以上選択してください。");
-
-    const deadlineDate=new Date(deadline);
-    if(Number.isNaN(deadlineDate.getTime()))throw new Error("回答期限の日付を確認してください。");
-
-    await accountApi("update_event",{
-      eventId,title,eventDate,location,notes,
-      deadline:deadlineDate.toISOString(),playerIds
-    });
-
+    await accountApi("admin_update_event",{eventId,title,eventDate,location,notes,deadline,requiresVehicle,playerIds});
     msg("editEventMsg","イベントを更新しました。","success");
     el("eventEditModal").classList.add("hidden");
     await refresh();
-    alert("イベントを更新しました。\nこれまでの出欠・配車・コメント・指導者の回答は保持されています。");
-
-  }catch(e){
-    msg("editEventMsg","更新エラー："+e.message,"error");
-  }finally{
-    button.disabled=false;
-    button.textContent="変更を保存";
-  }
+    alert("イベントを更新しました。これまでの保護者の回答データは保持されています。");
+  }catch(e){msg("editEventMsg","更新エラー："+e.message,"error");}
+  finally{button.disabled=false;button.textContent="変更を保存";}
 }
 
 /* イベントと関連データをまとめて削除（管理者専用） */
@@ -1173,7 +949,7 @@ function statusOptions(value){
 
 /* 自分の家庭の回答欄 */
 function renderParentAnswers(ev,mine,locked){
-  const v=vehicleFor(ev.id)||{};
+  const v=vehicleFor(ev.id)||{},needsVehicle=ev.requires_vehicle!==false;
   const first=mine[0],a=first?responseFor(ev.id,first.id)||{}:{};
   return `<div class="person">
     <strong>自分の家庭の回答</strong>
@@ -1182,15 +958,12 @@ function renderParentAnswers(ev,mine,locked){
       <div><label>父</label><select id="father_${esc(ev.id)}" ${locked?"disabled":""}>${statusOptions(a.father_status)}</select></div>
       <div><label>母</label><select id="mother_${esc(ev.id)}" ${locked?"disabled":""}>${statusOptions(a.mother_status)}</select></div>
     </div>
-    <hr><strong>配車回答</strong>
-    <div class="row">
+    ${needsVehicle?`<hr><strong>配車回答</strong><div class="row">
       <div><label>配車</label><select id="vehicle_${esc(ev.id)}" ${locked?"disabled":""} onchange="toggleCapacity('${esc(ev.id)}')">
-        <option value="">未回答</option>
-        <option value="true" ${v.is_available===true?"selected":""}>可能</option>
-        <option value="false" ${v.is_available===false?"selected":""}>不可</option>
+        <option value="">未回答</option><option value="true" ${v.is_available===true?"selected":""}>可能</option><option value="false" ${v.is_available===false?"selected":""}>不可</option>
       </select></div>
       <div><label>乗車可能人数</label><input id="capacity_${esc(ev.id)}" type="number" min="1" max="20" value="${esc(v.capacity??"")}" ${locked||v.is_available!==true?"disabled":""}></div>
-    </div>
+    </div>`:"<p class='small'>このイベントは配車回答不要です。</p>"}
     <label>父母以外の兄弟姉妹の参加人数</label>
     <input id="siblingCount_${esc(ev.id)}" type="number" min="0" max="20" value="${esc(v.sibling_count??0)}" ${locked?"disabled":""}>
     <label>連絡コメント</label>
@@ -1201,90 +974,25 @@ function renderParentAnswers(ev,mine,locked){
 
 /* 全家庭の回答一覧（保護者向け・閲覧専用） */
 function renderPublicHouseholdAnswers(ev){
-  const households=targetHouseholds(ev.id);
-  if(!households.length){
-    return `<div class="public-answers"><h4>みんなの回答</h4><p class="small">対象世帯はありません。</p></div>`;
-  }
-
+  const households=targetHouseholds(ev.id),needsVehicle=ev.requires_vehicle!==false;
+  if(!households.length)return `<div class="public-answers"><h4>みんなの回答</h4><p class="small">対象世帯はありません。</p></div>`;
   const rows=households.map(h=>{
     const names=h.players.map(p=>`${p.cohort}期 ${p.full_name}`).join("・");
     const a=responseFor(ev.id,h.players[0].id)||{};
-    const v=vehicles.find(x=>x.event_id===ev.id&&String(x.household_id)===String(h.household_id));
-    const complete=!!(a.father_status&&a.mother_status&&v&&typeof v.is_available==="boolean");
-    const attendanceText=a.father_status&&a.mother_status
-      ?`父：${a.father_status} ／ 母：${a.mother_status}`
-      :"父：未回答 ／ 母：未回答";
-    const vehicleText=!v?"未回答":v.is_available
-      ?`可能（乗車可能人数：${v.capacity!=null?esc(v.capacity)+"人":"未入力"}）`
-      :"不可";
+    const v=vehicles.find(x=>String(x.event_id)===String(ev.id)&&String(x.household_id)===String(h.household_id));
+    const complete=!!(a.father_status&&a.mother_status&&(!needsVehicle||(v&&typeof v.is_available==="boolean")));
+    const attendanceText=a.father_status&&a.mother_status?`父：${a.father_status} ／ 母：${a.mother_status}`:"父：未回答 ／ 母：未回答";
+    const vehicleText=!v?"未回答":v.is_available?`可能（乗車可能人数：${v.capacity!=null?esc(v.capacity)+"人":"未入力"}）`:"不可";
     const siblingText=v?`${esc(v.sibling_count??0)}人`:"未回答";
-    const commentHtml=v&&v.comment&&v.comment.trim()
-      ?`<div class="comment-box"><strong>コメント</strong><div>${esc(v.comment)}</div></div>`
-      :`<div class="small">コメント：なし</div>`;
-
-    return `<div class="public-household">
-      <strong>${esc(names)}
-        <span class="status ${complete?"done":""}">${complete?"回答済み":"未回答"}</span>
-      </strong>
-      <div>${attendanceText}</div>
-      <div>配車：${vehicleText}</div>
-      <div>兄弟姉妹：${siblingText}</div>
-      ${commentHtml}
-    </div>`;
+    const commentHtml=v?.comment?.trim()?`<div class="comment-box"><strong>コメント</strong><div>${esc(v.comment)}</div></div>`:`<div class="small">コメント：なし</div>`;
+    return `<div class="public-household"><strong>${esc(names)}<span class="status ${complete?"done":"unanswered"}">${complete?"回答済み":"未回答"}</span></strong>
+      <div>${attendanceText}</div>${needsVehicle?`<div>配車：${vehicleText}</div>`:""}
+      <div>兄弟姉妹：${siblingText}</div>${commentHtml}</div>`;
   }).join("");
-
-  return `<div class="public-answers">
-    <h4>みんなの回答</h4>
-    <p class="small">全家庭の回答を確認できます。他の家庭の回答は閲覧のみです。</p>
-    ${rows}
-  </div>`;
+  return `<div class="public-answers"><h4>みんなの回答</h4><p class="small">全家庭の回答を確認できます。他の家庭の回答は閲覧のみです。</p>${rows}</div>`;
 }
 
 /* 指導者の回答画面 */
-function renderCoachEvent(ev){
-  const r=coachResponseFor(ev.id,coach.id)||{};
-  const done=coachIsComplete(r),locked=deadlinePassed(ev);
-  const absent=r.attendance_status==="欠席";
-
-  return `<div class="event">
-    <span class="status ${done?"done":""}">${done?"回答済み":"未回答"}</span>
-    <h3>${esc(ev.title)}</h3>
-    <div class="event-date">${esc(dateText(ev.event_date))}</div>
-    <div>${esc(ev.location||"")}</div>
-    ${ev.notes?`<p>${esc(ev.notes)}</p>`:""}
-    <p class="small">回答期限：${esc(ev.response_deadline?new Date(ev.response_deadline).toLocaleString("ja-JP"):"未設定")}</p>
-    <div class="person">
-      <strong>指導者の出欠回答</strong>
-      <label>出欠</label>
-      <select id="coachAttendance_${esc(ev.id)}" ${locked?"disabled":""} onchange="toggleCoachTravel('${esc(ev.id)}')">
-        <option value="">選択してください</option>
-        <option value="参加" ${r.attendance_status==="参加"?"selected":""}>参加</option>
-        <option value="欠席" ${r.attendance_status==="欠席"?"selected":""}>欠席</option>
-        <option value="未定" ${r.attendance_status==="未定"?"selected":""}>未定</option>
-      </select>
-      <label>移動方法</label>
-      <select id="coachTravel_${esc(ev.id)}" ${locked||absent?"disabled":""}>
-        <option value="">選択してください</option>
-        <option value="配車" ${r.travel_mode==="配車"?"selected":""}>配車</option>
-        <option value="自走" ${r.travel_mode==="自走"?"selected":""}>自走</option>
-      </select>
-      <label>連絡コメント</label>
-      <textarea id="coachComment_${esc(ev.id)}" rows="2" maxlength="1000" ${locked?"disabled":""}>${esc(r.comment||"")}</textarea>
-      ${locked?'<p class="small">回答期限を過ぎています。</p>':`<button type="button" id="coachSave_${esc(ev.id)}" onclick="saveCoachAnswer('${esc(ev.id)}')">回答を保存</button>`}
-    </div>
-  </div>`;
-}
-
-function toggleCoachTravel(eventId){
-  const attendance=el("coachAttendance_"+eventId).value;
-  const travel=el("coachTravel_"+eventId);
-  if(attendance==="欠席"){
-    travel.value="";
-    travel.disabled=true;
-  }else{
-    travel.disabled=false;
-  }
-}
 function toggleCapacity(id){
   const choice=el("vehicle_"+id).value,input=el("capacity_"+id);
   input.disabled=choice!=="true";
@@ -1292,364 +1000,129 @@ function toggleCapacity(id){
 }
 
 async function saveHouseholdAnswer(eventId){
-  const ev=events.find(e=>e.id===eventId);
+  const ev=events.find(e=>String(e.id)===String(eventId));
   if(!ev||(!isAdmin()&&deadlinePassed(ev))){alert("回答期限を過ぎています。");return;}
-  const button=el("save_"+eventId);
-  button.disabled=true;
-  button.textContent="保存中…";
-
+  const button=el("save_"+eventId);button.disabled=true;button.textContent="保存中…";
   try{
     const father=el("father_"+eventId).value,mother=el("mother_"+eventId).value;
-    const choice=el("vehicle_"+eventId).value,capacity=el("capacity_"+eventId).value;
+    const needsVehicle=ev.requires_vehicle!==false;
+    const choice=needsVehicle?el("vehicle_"+eventId).value:null;
+    const capacity=needsVehicle?el("capacity_"+eventId).value:null;
     const siblingCount=el("siblingCount_"+eventId).value,comment=el("comment_"+eventId).value.trim();
     if(!father||!mother)throw new Error("父・母それぞれの出欠を選択してください。");
-    if(choice==="")throw new Error("配車の可・不可を選択してください。");
-    if(choice==="true"&&(!capacity||Number(capacity)<1||Number(capacity)>20))throw new Error("配車可能人数を1〜20人で入力してください。");
+    if(needsVehicle&&choice==="")throw new Error("配車の可・不可を選択してください。");
+    if(needsVehicle&&choice==="true"&&(!capacity||Number(capacity)<1||Number(capacity)>20))throw new Error("配車可能人数を1〜20人で入力してください。");
     if(siblingCount===""||!Number.isInteger(Number(siblingCount))||Number(siblingCount)<0||Number(siblingCount)>20)throw new Error("兄弟姉妹の参加人数は0〜20人で入力してください。");
-
     const mine=myPlayers(),targeted=targetPlayers(eventId);
     const relevant=mine.filter(p=>targeted.some(t=>String(t.id)===String(p.id)));
     if(!relevant.length)throw new Error("対象選手が見つかりません。");
-
     const now=new Date().toISOString();
     for(const p of relevant){
-      const old=responseFor(eventId,p.id);
-      const data={event_id:eventId,player_id:p.id,father_status:father,mother_status:mother,updated_at:now};
-      const r=old
-        ?await db.from("attendance_responses").update(data).eq("event_id",eventId).eq("player_id",p.id)
-        :await db.from("attendance_responses").insert(data);
+      const old=responseFor(eventId,p.id),data={event_id:eventId,player_id:p.id,father_status:father,mother_status:mother,updated_at:now};
+      const r=old?await db.from("attendance_responses").update(data).eq("event_id",eventId).eq("player_id",p.id):await db.from("attendance_responses").insert(data);
       if(r.error)throw r.error;
     }
-
     const oldVehicle=vehicleFor(eventId);
-    const vehicleData={
-      event_id:eventId,household_id:profile.household_id,
-      is_available:choice==="true",
-      capacity:choice==="true"?Number(capacity):null,
-      sibling_count:Number(siblingCount),comment,updated_at:now
-    };
-    const vr=oldVehicle
-      ?await db.from("vehicle_responses").update(vehicleData).eq("event_id",eventId).eq("household_id",profile.household_id)
-      :await db.from("vehicle_responses").insert(vehicleData);
+    const vehicleData={event_id:eventId,household_id:profile.household_id,
+      is_available:needsVehicle?(choice==="true"||choice==="false"?choice==="true":null):null,
+      capacity:needsVehicle&&choice==="true"?Number(capacity):null,
+      sibling_count:Number(siblingCount),comment,updated_at:now};
+    const vr=oldVehicle?await db.from("vehicle_responses").update(vehicleData).eq("event_id",eventId).eq("household_id",profile.household_id):await db.from("vehicle_responses").insert(vehicleData);
     if(vr.error)throw vr.error;
-
-    alert("回答をまとめて保存しました。");
-    await refresh();
-  }catch(e){
-    alert("保存エラー："+e.message);
-  }finally{
-    button.disabled=false;
-    button.textContent="回答をまとめて保存";
-  }
+    alert("回答をまとめて保存しました。");await refresh();
+  }catch(e){alert("保存エラー："+e.message);}
+  finally{button.disabled=false;button.textContent="回答をまとめて保存";}
 }
 
 /* 指導者の回答保存 */
-async function saveCoachAnswer(eventId){
-  const ev=events.find(e=>e.id===eventId);
-  if(!ev||deadlinePassed(ev)){alert("回答期限を過ぎています。");return;}
-
-  const button=el("coachSave_"+eventId);
-  button.disabled=true;
-  button.textContent="保存中…";
-
-  try{
-    const attendanceStatus=el("coachAttendance_"+eventId).value;
-    const travelMode=attendanceStatus==="欠席"?null:el("coachTravel_"+eventId).value;
-    const comment=el("coachComment_"+eventId).value.trim();
-
-    if(!attendanceStatus)throw new Error("出欠を選択してください。");
-    if(attendanceStatus!=="欠席"&&!travelMode)throw new Error("移動方法を選択してください。");
-
-    const old=coachResponseFor(eventId,coach.id);
-    const data={
-      event_id:eventId,coach_id:coach.id,
-      attendance_status:attendanceStatus,travel_mode:travelMode,
-      comment,updated_at:new Date().toISOString()
-    };
-    const result=old
-      ?await db.from("coach_responses").update(data).eq("event_id",eventId).eq("coach_id",coach.id)
-      :await db.from("coach_responses").insert(data);
-    if(result.error)throw result.error;
-
-    alert("回答を保存しました。");
-    await refresh();
-  }catch(e){
-    alert("保存エラー："+e.message);
-  }finally{
-    button.disabled=false;
-    button.textContent="回答を保存";
-  }
-}
-
 function renderAdminSummary(ev,target){
-  const households=targetHouseholds(ev.id),cohortData=new Map(),unanswered=[],comments=[];
+  const households=targetHouseholds(ev.id),needsVehicle=ev.requires_vehicle!==false;
+  const cohortData=new Map(),unanswered=[],comments=[];
   for(const h of households){
     const cohort=Math.min(...h.players.map(p=>Number(p.cohort)));
     if(!cohortData.has(cohort))cohortData.set(cohort,{cars:0,father:0,mother:0,siblings:0,households:0});
     const d=cohortData.get(cohort);d.households++;
     const a=responseFor(ev.id,h.players[0].id)||{};
-    const v=vehicles.find(x=>x.event_id===ev.id&&x.household_id===h.household_id);
+    const v=vehicles.find(x=>String(x.event_id)===String(ev.id)&&String(x.household_id)===String(h.household_id));
     if(a.father_status==="参加")d.father++;
     if(a.mother_status==="参加")d.mother++;
-    if(v&&v.is_available===true)d.cars++;
+    if(v?.is_available===true)d.cars++;
     if(v)d.siblings+=Number(v.sibling_count||0);
-    const complete=!!(a.father_status&&a.mother_status&&v&&typeof v.is_available==="boolean");
+    const complete=!!(a.father_status&&a.mother_status&&(!needsVehicle||(v&&typeof v.is_available==="boolean")));
     const names=h.players.map(p=>`${p.cohort}期 ${p.full_name}`).join("・");
     if(!complete)unanswered.push(names);
-    if(v&&v.comment&&v.comment.trim())comments.push({names,comment:v.comment});
+    if(v?.comment?.trim())comments.push({names,comment:v.comment});
   }
-
   const total=[...cohortData.values()].reduce((s,d)=>s+d.father+d.mother+d.siblings,0);
   const summary=[...cohortData.entries()].sort((a,b)=>a[0]-b[0]).map(([cohort,d])=>`
-    <div class="summary-cohort"><h4>${cohort}期</h4>
-      <div class="summary-line">対象世帯数：${d.households}世帯</div>
-      <div class="summary-line">配車可能台数：${d.cars}台</div>
-      <div class="summary-line">父の参加：${d.father}人</div>
-      <div class="summary-line">母の参加：${d.mother}人</div>
-      <div class="summary-line">兄弟姉妹の参加：${d.siblings}人</div>
-      <div class="summary-line"><strong>参加人数合計：${d.father+d.mother+d.siblings}人</strong></div>
-    </div>`).join("");
-
-  const notAnswered=unanswered.length
-    ?unanswered.map(x=>`<div class="summary-line">・${esc(x)}</div>`).join("")
-    :'<div class="summary-line">未回答の世帯はありません。</div>';
-  const commentHtml=comments.length
-    ?comments.map(x=>`<div class="comment-box"><strong>${esc(x.names)}</strong><div>${esc(x.comment)}</div></div>`).join("")
-    :'<p class="small">コメントはありません。</p>';
-
-  const coachSummary=renderAdminCoachSummary(ev);
+    <div class="summary-cohort"><h4>${cohort}期</h4><div class="summary-line">対象世帯数：${d.households}世帯</div>
+      ${needsVehicle?`<div class="summary-line">配車可能台数：${d.cars}台</div>`:""}
+      <div class="summary-line">父の参加：${d.father}人</div><div class="summary-line">母の参加：${d.mother}人</div>
+      <div class="summary-line">兄弟姉妹の参加：${d.siblings}人</div><div class="summary-line"><strong>参加人数合計：${d.father+d.mother+d.siblings}人</strong></div></div>`).join("");
+  const notAnswered=unanswered.length?unanswered.map(x=>`<div class="summary-line">・${esc(x)}</div>`).join(""):'<div class="summary-line">未回答の世帯はありません。</div>';
+  const commentHtml=comments.length?comments.map(x=>`<div class="comment-box"><strong>${esc(x.names)}</strong><div>${esc(x.comment)}</div></div>`).join(""):'<p class="small">コメントはありません。</p>';
   const householdDetails=renderHouseholdDetails(ev,households);
-
-  return `<details>
-    <summary>回答状況・期別集計を見る（対象${households.length}世帯）</summary>
-    ${coachSummary}
-    <div class="coach-section"><h4>選手・保護者の期別集計</h4>
+  const carsTotal=[...cohortData.values()].reduce((s,d)=>s+d.cars,0);
+  return `<details><summary>回答状況・期別集計を見る（対象${households.length}世帯）</summary>
+    <div><h4>選手・保護者の期別集計</h4>
     <p class="red-note">※兄弟姉妹が複数の期に在籍している場合、父母の参加人数・兄弟姉妹の参加人数・配車可能台数は、上の期にまとめて計上されます。</p>
-    ${summary}
-    <div class="summary-cohort"><strong>全体合計</strong>
-      <div class="summary-line">参加人数合計：${total}人（選手本人は含みません）</div>
-      <div class="summary-line">配車可能台数：${[...cohortData.values()].reduce((s,d)=>s+d.cars,0)}台</div>
-    </div></div>
-    <h4>未回答の世帯</h4>${notAnswered}
-    <h4>保護者からのコメント</h4>${commentHtml}
-    ${householdDetails}
-  </details>`;
-}
-
-function renderAdminCoachSummary(ev){
-  const ordered=[...coaches].filter(c=>c.is_active).sort((a,b)=>Number(a.sort_order)-Number(b.sort_order));
-  if(!ordered.length)return '<div class="coach-section"><h4>監督・指導者</h4><p class="small">指導者アカウントは登録されていません。</p></div>';
-  return `<div class="coach-section"><h4>監督・指導者の回答</h4>`+
-    ordered.map(c=>{
-      const r=coachResponseFor(ev.id,c.id),done=coachIsComplete(r);
-      const travelText=r?.attendance_status==="欠席"?"－":(r?.travel_mode||"未回答");
-      return `<div class="coach-card">
-        <span class="status ${done?"done":""}">${done?"回答済み":"未回答"}</span>
-        <h4>${esc(c.name)}${c.login_id==="sanda.60"?"（監督）":""}</h4>
-        <div class="summary-line">出欠：${esc(r?.attendance_status||"未回答")}</div>
-        <div class="summary-line">移動方法：${esc(travelText)}</div>
-        ${r?.comment?`<div class="comment-box">${esc(r.comment)}</div>`:""}
-      </div>`;
-    }).join("")+"</div>";
+    ${summary}<div class="summary-cohort"><strong>全体合計</strong><div class="summary-line">参加人数合計：${total}人（選手本人は含みません）</div>${needsVehicle?`<div class="summary-line">配車可能台数：${carsTotal}台</div>`:""}</div></div>
+    <h4>未回答の世帯</h4>${notAnswered}<h4>保護者からのコメント</h4>${commentHtml}${householdDetails}</details>`;
 }
 
 function renderHouseholdDetails(ev,households){
   if(!households.length)return "";
+  const needsVehicle=ev.requires_vehicle!==false;
   const rows=households.map(h=>{
     const a=responseFor(ev.id,h.players[0].id)||{};
-    const v=vehicles.find(x=>x.event_id===ev.id&&x.household_id===h.household_id);
-    const complete=!!(a.father_status&&a.mother_status&&v&&typeof v.is_available==="boolean");
+    const v=vehicles.find(x=>String(x.event_id)===String(ev.id)&&String(x.household_id)===String(h.household_id));
+    const complete=!!(a.father_status&&a.mother_status&&(!needsVehicle||(v&&typeof v.is_available==="boolean")));
     const names=h.players.map(p=>`${p.cohort}期 ${p.full_name}`).join("・");
-    return `<div class="detail-row">
-      <strong>${esc(names)} <span class="status ${complete?"done":""}">${complete?"回答済み":"未回答"}</span></strong>
+    return `<div class="detail-row"><strong>${esc(names)} <span class="status ${complete?"done":"unanswered"}">${complete?"回答済み":"未回答"}</span></strong>
       父：${esc(a.father_status||"未回答")} ／ 母：${esc(a.mother_status||"未回答")}<br>
-      配車：${v?(v.is_available?"可能":"不可"):"未回答"}
-      ／ 乗車可能人数：${v?.capacity!=null?esc(v.capacity)+"人":"－"}<br>
-      兄弟姉妹：${v?esc(v.sibling_count??0)+"人":"未回答"}
-      ${v?.comment?`<div class="comment-box">${esc(v.comment)}</div>`:""}
-    </div>`;
+      ${needsVehicle?`配車：${v?(v.is_available?"可能":"不可"):"未回答"} ／ 乗車可能人数：${v?.capacity!=null?esc(v.capacity)+"人":"－"}<br>`:""}
+      兄弟姉妹：${v?esc(v.sibling_count??0)+"人":"未回答"}${v?.comment?`<div class="comment-box">${esc(v.comment)}</div>`:""}</div>`;
   }).join("");
-  return `<div class="coach-section"><h4>世帯ごとの回答詳細</h4>${rows}</div>`;
+  return `<div><h4>世帯ごとの回答詳細</h4>${rows}</div>`;
 }
 
 /* イベント作成 */
 async function createEvent(){
   const button=el("createEventButton");
   msg("adminMsg","イベントを登録しています…","small");
-  button.disabled=true;
-  button.textContent="作成中…";
-
+  button.disabled=true;button.textContent="作成中…";
   try{
     if(!isAdmin())throw new Error("管理者ではありません。");
-
     const title=el("eventTitle").value.trim();
     const event_date=el("eventDate").value;
     const location=el("eventLocation").value.trim();
     const deadline=el("eventDeadline").value;
     const notes=el("eventNotes").value.trim();
+    const requires_vehicle=el("eventRequiresVehicle").checked;
     const playerIds=[...document.querySelectorAll(".targetPlayer:checked")].map(c=>c.value);
-
-    if(!title||!event_date||!deadline||playerIds.length===0){
-      throw new Error("イベント名・日付・回答期限・対象選手を入力してください。");
-    }
-
-    const deadlineDate=new Date(deadline);
-    if(Number.isNaN(deadlineDate.getTime())){
-      throw new Error("回答期限の日付を確認してください。");
-    }
-
-    /* イベント本体を登録し、作成された行の全データを取得 */
+    if(!title||!event_date||!deadline||!playerIds.length)throw new Error("イベント名・日付・回答期限・対象選手を入力してください。");
+    if(!/^\d{4}-\d{2}-\d{2}$/.test(deadline))throw new Error("回答期限の日付を確認してください。");
+    const deadlineDate=new Date(`${deadline}T23:59:59+09:00`);
     const created=await db.from("events").insert({
-      title,
-      event_date,
-      location,
-      notes,
-      response_deadline:deadlineDate.toISOString(),
-      created_by:user.id
+      title,event_date,location,notes,response_deadline:deadlineDate.toISOString(),
+      requires_vehicle,created_by:user.id
     }).select("*").single();
-
     if(created.error)throw created.error;
-
-    /* 対象選手を登録 */
-    const targetRows=playerIds.map(player_id=>({
-      event_id:created.data.id,
-      player_id
-    }));
-
+    const targetRows=playerIds.map(player_id=>({event_id:created.data.id,player_id}));
     const inserted=await db.from("event_targets").insert(targetRows);
-
-    if(inserted.error){
-      throw new Error("イベントは作成されましたが、対象選手の登録に失敗しました："+inserted.error.message);
-    }
-
-    /* 画面内のデータに新しいイベントと対象選手を追加 */
-    events.push(created.data);
-    targets.push(...targetRows);
-
-    /* イベント一覧を再描画 */
-    renderEvents();
-
-    /* 入力欄をクリア */
-    el("eventTitle").value="";
-    el("eventDate").value="";
-    el("eventLocation").value="";
-    el("eventDeadline").value="";
-    el("eventNotes").value="";
+    if(inserted.error)throw new Error("イベントは作成されましたが、対象選手の登録に失敗しました："+inserted.error.message);
+    events.push(created.data);targets.push(...targetRows);renderEvents();
+    el("eventTitle").value="";el("eventDate").value="";el("eventLocation").value="";
+    el("eventDeadline").value="";el("eventRequiresVehicle").checked=true;el("eventNotes").value="";
     clearPlayers();
-
-    /* 成功メッセージを最後に表示 */
     msg("adminMsg","イベントを作成しました！","success");
-
   }catch(e){
-    console.error(e);
-    msg("adminMsg","作成エラー："+e.message,"error");
-  }finally{
-    button.disabled=false;
-    button.textContent="イベントを作成";
-  }
+    console.error(e);msg("adminMsg","作成エラー："+e.message,"error");
+  }finally{button.disabled=false;button.textContent="イベントを作成";}
 }
 
 /* 指導者アカウント管理 */
-async function loadCoaches(showError=true){
-  try{
-    const result=await accountApi("coach_list");
-    coaches=result.coaches||[];
-    renderCoachManagement();
-    return coaches;
-  }catch(e){
-    if(showError)msg("coachMsg","指導者一覧の取得エラー："+e.message,"error");
-    throw e;
-  }
-}
-function renderCoachManagement(){
-  if(!isAdmin())return;
-  const manager=coaches.find(c=>c.login_id==="sanda.60");
-  el("managerArea").innerHTML=manager?
-    `<div class="coach-card"><strong>監督：高司監督</strong><div>ログインID：sanda.60</div><div class="account-state ${manager.is_active?"active":"stopped"}">${manager.is_active?"利用中":"停止中"}</div>
-    <button type="button" class="${manager.is_active?"danger":"secondary"}" onclick="changeCoachStatus('${esc(manager.id)}',${manager.is_active})">${manager.is_active?"監督アカウントを停止":"監督アカウントを再開"}</button></div>`:
-    `<div class="notice">高司監督のアカウントはまだ登録されていません。</div>
-    <button type="button" id="createManagerButton" onclick="createManager()">高司監督（sanda.60）を登録</button>`;
-
-  const others=coaches.filter(c=>c.login_id!=="sanda.60").sort((a,b)=>Number(a.sort_order)-Number(b.sort_order));
-  el("coachList").innerHTML=others.length?others.map(c=>`
-    <div class="account-row">
-      <strong>${esc(c.name)}</strong>
-      <div class="small">ログインID：${esc(c.login_id)}</div>
-      <div class="account-state ${c.is_active?"active":"stopped"}">${c.is_active?"利用中":"停止中"}</div>
-      <button type="button" class="${c.is_active?"danger":"secondary"}" onclick="changeCoachStatus('${esc(c.id)}',${c.is_active})">${c.is_active?"利用停止":"利用再開"}</button>
-    </div>`).join(""):'<p class="small">監督以外の指導者はまだ登録されていません。</p>';
-}
-async function createManager(){
-  const button=el("createManagerButton");
-  if(button)button.disabled=true;
-  try{
-    if(coaches.some(c=>c.login_id==="sanda.60"))throw new Error("監督アカウントはすでに登録されています。");
-    await accountApi("coach_create",{name:"高司監督",isManager:true});
-    msg("coachMsg","高司監督を登録しました。ログインIDは sanda.60 です。","success");
-    await loadCoaches();
-  }catch(e){
-    msg("coachMsg","監督登録エラー："+e.message,"error");
-    if(button)button.disabled=false;
-  }
-}
-
 /* 指導者登録：ログインIDと氏名を管理者が指定 */
-async function registerCoach(){
-  const button=el("registerCoachButton");
-  const loginId=el("newCoachLoginId").value.trim().toLowerCase();
-  const name=el("newCoachName").value.trim();
-
-  if(!/^sanda\.\d{1,3}$/.test(loginId)){
-    msg("coachMsg","ログインIDは sanda.100 のように入力してください。");
-    return;
-  }
-
-  if(!name){
-    msg("coachMsg","指導者氏名を入力してください。");
-    return;
-  }
-
-  button.disabled=true;
-  button.textContent="登録中…";
-
-  try{
-    const result=await accountApi("coach_create",{
-      loginId,
-      name,
-      isManager:false
-    });
-
-    msg(
-      "coachMsg",
-      "指導者を登録しました。\n氏名："+name+"\nログインID："+(result.coach?.login_id||result.login_id||loginId),
-      "success"
-    );
-
-    el("newCoachLoginId").value="";
-    el("newCoachName").value="";
-
-    await loadCoaches();
-
-  }catch(e){
-    msg("coachMsg","指導者登録エラー："+e.message,"error");
-  }finally{
-    button.disabled=false;
-    button.textContent="指導者を登録";
-  }
-}
-
-async function changeCoachStatus(coachId,active){
-  const label=active?"停止":"再開";
-  if(!confirm("この指導者アカウントを"+label+"しますか？\n過去の出欠回答は残ります。"))return;
-  try{
-    await accountApi(active?"coach_disable":"coach_enable",{coachId});
-    await loadCoaches();
-    alert("指導者アカウントを"+label+"しました。");
-  }catch(e){
-    alert("操作エラー："+e.message);
-  }
-}
-
 /* 保護者アカウント一括作成 */
 async function bulkCreateParentAccounts(){
   const button=el("bulkCreateButton"),details=el("bulkAccountDetails");
@@ -1790,17 +1263,11 @@ window.toggleSiblingMode=toggleSiblingMode;
 window.registerNewPlayer=registerNewPlayer;
 window.toggleCapacity=toggleCapacity;
 window.saveHouseholdAnswer=saveHouseholdAnswer;
-window.saveCoachAnswer=saveCoachAnswer;
-window.toggleCoachTravel=toggleCoachTravel;
 window.bulkCreateParentAccounts=bulkCreateParentAccounts;
 window.loadAccounts=loadAccounts;
 window.changeAccountStatus=changeAccountStatus;
 window.deletePlayer=deletePlayer;
 window.closeAccountModal=closeAccountModal;
-window.createManager=createManager;
-window.registerCoach=registerCoach;
-window.changeCoachStatus=changeCoachStatus;
-window.loadCoaches=loadCoaches;
 window.deleteEvent=deleteEvent;
 window.openEventEditor=openEventEditor;
 window.closeEventEditor=closeEventEditor;
