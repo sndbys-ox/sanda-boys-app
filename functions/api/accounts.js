@@ -5,6 +5,9 @@ const SHARED_COACH_LOGIN_ID = "sandaboys.2009";
 const SHARED_COACH_EMAIL = "coach-shared@sandaboys.example.com";
 const SHARED_COACH_NAME = "指導者共通";
 
+// 管理者アカウント。絶対に停止対象にしない
+const ADMIN_EMAIL = "sandaboys.ox@gmail.com";
+
 const json = (data, status = 200) =>
   new Response(JSON.stringify(data), {
     status,
@@ -57,6 +60,84 @@ async function getUsers(secret) {
 function isBanned(user) {
   return !!user.banned_until &&
     new Date(user.banned_until).getTime() > Date.now();
+}
+
+/* ---------------------------------
+   管理者アカウント保護
+--------------------------------- */
+
+async function isProtectedAdminAccount(secret, user) {
+  if (!user) return false;
+
+  // 管理者のメールアドレスは必ず保護
+  if (
+    String(user.email || "").toLowerCase() ===
+    ADMIN_EMAIL.toLowerCase()
+  ) {
+    return true;
+  }
+
+  // DB上の管理者権限も確認
+  const profiles = await api(
+    `/rest/v1/profiles?user_id=eq.${encodeURIComponent(user.id)}&select=is_admin,household_id`,
+    secret
+  );
+
+  return profiles.some(profile => profile.is_admin === true);
+}
+
+/* ---------------------------------
+   過去の個別指導者アカウント判定
+--------------------------------- */
+
+async function isLegacyCoachLogin(secret, loginId, user) {
+  if (!user) return false;
+
+  // 共通指導者アカウントは対象外
+  if (
+    loginId === SHARED_COACH_LOGIN_ID ||
+    String(user.email || "").toLowerCase() ===
+      SHARED_COACH_EMAIL.toLowerCase()
+  ) {
+    return false;
+  }
+
+  // 管理者アカウントは絶対に対象外
+  if (await isProtectedAdminAccount(secret, user)) {
+    return false;
+  }
+
+  // 保護者世帯に紐づくアカウントは対象外
+  const profiles = await api(
+    `/rest/v1/profiles?user_id=eq.${encodeURIComponent(user.id)}&select=user_id,household_id,is_admin`,
+    secret
+  );
+
+  if (
+    profiles.some(profile =>
+      profile.is_admin === true || !!profile.household_id
+    )
+  ) {
+    return false;
+  }
+
+  // 指導者テーブルにログインIDが登録されているか確認
+  const byLoginId = await api(
+    `/rest/v1/coaches?login_id=eq.${encodeURIComponent(loginId)}&select=id,user_id`,
+    secret
+  );
+
+  if (byLoginId.length) {
+    return true;
+  }
+
+  // 指導者テーブルにユーザーIDが登録されているか確認
+  const byUserId = await api(
+    `/rest/v1/coaches?user_id=eq.${encodeURIComponent(user.id)}&select=id`,
+    secret
+  );
+
+  return byUserId.length > 0;
 }
 
 /* ---------------------------------
@@ -120,9 +201,10 @@ function getSeasonRules() {
 function validateRecruitCohort(cohort) {
   const rules = getSeasonRules();
 
-  if (!Number.isInteger(cohort) ||
-      !rules.allowedCohorts.includes(cohort)) {
-
+  if (
+    !Number.isInteger(cohort) ||
+    !rules.allowedCohorts.includes(cohort)
+  ) {
     throw new Error(
       `現在登録できるのは${rules.allowedCohorts.join("・")}期です。` +
       `新しい期（${rules.incomingCohort}期）の登録は2月1日からです。`
@@ -817,7 +899,7 @@ async function deactivatePlayer(secret, playerId) {
 
 /* ---------------------------------
    指導者アカウント一覧
-   個人別アカウントの新規作成・停止は廃止予定
+   個人別アカウントの新規作成・停止は廃止
 --------------------------------- */
 
 async function listCoaches(secret) {
@@ -914,17 +996,30 @@ export async function onRequest(context) {
         return json({ email: found.email });
       }
 
-      // 保護者アカウント
+      // 保護者・過去の個別指導者アカウント確認
       const users = await getUsers(secret);
+
       const found = users.find(u =>
-        (u.user_metadata?.login_ids || []).includes(loginId) &&
-        !isBanned(u)
+        (u.user_metadata?.login_ids || []).includes(loginId)
       );
 
-      if (!found) {
+      if (!found || isBanned(found)) {
         return json({
           error: "アカウントが見つからないか停止中です"
         }, 404);
+      }
+
+      // 過去の個別指導者アカウントはログイン拒否
+      const legacyCoach = await isLegacyCoachLogin(
+        secret,
+        loginId,
+        found
+      );
+
+      if (legacyCoach) {
+        return json({
+          error: "この指導者アカウントは現在使用できません。指導者共通IDをご利用ください。"
+        }, 403);
       }
 
       return json({ email: found.email });
@@ -1327,6 +1422,20 @@ export async function onRequest(context) {
         return json({
           error: "停止・再開できないアカウントです"
         }, 400);
+      }
+
+      // 管理者メールアドレスも二重に保護
+      const targetUsers = await getUsers(secret);
+      const targetUser = targetUsers.find(u => u.id === userId);
+
+      if (
+        targetUser &&
+        String(targetUser.email || "").toLowerCase() ===
+          ADMIN_EMAIL.toLowerCase()
+      ) {
+        return json({
+          error: "管理者アカウントは停止・再開できません"
+        }, 403);
       }
 
       await api(`/auth/v1/admin/users/${userId}`, secret, {
