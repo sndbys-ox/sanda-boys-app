@@ -1,6 +1,10 @@
 
 const SUPABASE_URL = "https://puvcdbknkmhsgpvegoez.supabase.co";
 
+const SHARED_COACH_LOGIN_ID = "sandaboys.2009";
+const SHARED_COACH_EMAIL = "coach-shared@sandaboys.example.com";
+const SHARED_COACH_NAME = "指導者共通";
+
 const json = (data, status = 200) =>
   new Response(JSON.stringify(data), {
     status,
@@ -119,10 +123,6 @@ function validateRecruitCohort(cohort) {
   if (!Number.isInteger(cohort) ||
       !rules.allowedCohorts.includes(cohort)) {
 
-    const latest = rules.incomingOpen
-      ? `${rules.incomingCohort}期`
-      : `${rules.incomingCohort - 1}期`;
-
     throw new Error(
       `現在登録できるのは${rules.allowedCohorts.join("・")}期です。` +
       `新しい期（${rules.incomingCohort}期）の登録は2月1日からです。`
@@ -130,6 +130,139 @@ function validateRecruitCohort(cohort) {
   }
 
   return rules;
+}
+
+/* ---------------------------------
+   指導者共通アカウント
+--------------------------------- */
+
+async function ensureSharedCoachAccount(secret, commonPassword) {
+  if (!commonPassword || commonPassword.length < 8) {
+    throw new Error(
+      "指導者共通パスワードの設定を確認してください"
+    );
+  }
+
+  const users = await getUsers(secret);
+
+  let user = users.find(u =>
+    String(u.email || "").toLowerCase() === SHARED_COACH_EMAIL
+  );
+
+  if (!user) {
+    const created = await api(
+      "/auth/v1/admin/users",
+      secret,
+      {
+        method: "POST",
+        body: JSON.stringify({
+          email: SHARED_COACH_EMAIL,
+          password: commonPassword,
+          email_confirm: true,
+          user_metadata: {
+            login_ids: [SHARED_COACH_LOGIN_ID],
+            account_type: "coach",
+            coach_name: SHARED_COACH_NAME
+          }
+        })
+      }
+    );
+
+    user = created;
+
+  } else {
+    await api(
+      `/auth/v1/admin/users/${user.id}`,
+      secret,
+      {
+        method: "PUT",
+        body: JSON.stringify({
+          password: commonPassword,
+          ban_duration: "none",
+          user_metadata: {
+            ...(user.user_metadata || {}),
+            login_ids: [
+              ...new Set([
+                ...((user.user_metadata?.login_ids || [])
+                  .filter(id => id !== SHARED_COACH_LOGIN_ID)),
+                SHARED_COACH_LOGIN_ID
+              ])
+            ],
+            account_type: "coach",
+            coach_name: SHARED_COACH_NAME
+          }
+        })
+      }
+    );
+  }
+
+  // 共通アカウントのcoaches登録を確認
+  const existingByUser = await api(
+    `/rest/v1/coaches?user_id=eq.${encodeURIComponent(user.id)}&select=id,user_id,login_id,is_active`,
+    secret
+  );
+
+  if (existingByUser.length) {
+    const coach = existingByUser[0];
+
+    await api(
+      `/rest/v1/coaches?id=eq.${encodeURIComponent(coach.id)}`,
+      secret,
+      {
+        method: "PATCH",
+        headers: { Prefer: "return=minimal" },
+        body: JSON.stringify({
+          name: SHARED_COACH_NAME,
+          login_id: SHARED_COACH_LOGIN_ID,
+          is_active: true,
+          sort_order: 0
+        })
+      }
+    );
+
+  } else {
+    // 既存のログインIDとの重複確認
+    const existingByLogin = await api(
+      `/rest/v1/coaches?login_id=eq.${encodeURIComponent(SHARED_COACH_LOGIN_ID)}&select=id,user_id`,
+      secret
+    );
+
+    if (existingByLogin.length) {
+      await api(
+        `/rest/v1/coaches?id=eq.${encodeURIComponent(existingByLogin[0].id)}`,
+        secret,
+        {
+          method: "PATCH",
+          headers: { Prefer: "return=minimal" },
+          body: JSON.stringify({
+            user_id: user.id,
+            name: SHARED_COACH_NAME,
+            is_active: true,
+            sort_order: 0
+          })
+        }
+      );
+
+    } else {
+      await api("/rest/v1/coaches", secret, {
+        method: "POST",
+        headers: { Prefer: "return=minimal" },
+        body: JSON.stringify({
+          user_id: user.id,
+          name: SHARED_COACH_NAME,
+          login_id: SHARED_COACH_LOGIN_ID,
+          is_active: true,
+          sort_order: 0
+        })
+      });
+    }
+  }
+
+  return {
+    success: true,
+    login_id: SHARED_COACH_LOGIN_ID,
+    user_id: user.id
+  };
 }
 
 /* ---------------------------------
@@ -683,7 +816,8 @@ async function deactivatePlayer(secret, playerId) {
 }
 
 /* ---------------------------------
-   指導者アカウント管理
+   指導者アカウント一覧
+   個人別アカウントの新規作成・停止は廃止予定
 --------------------------------- */
 
 async function listCoaches(secret) {
@@ -710,181 +844,6 @@ async function listCoaches(secret) {
       sort_order: c.sort_order
     };
   });
-}
-
-async function createCoach(secret, commonPassword, name, isManager, requestedLoginId = "") {
-  name = String(name || "").trim();
-  requestedLoginId = String(requestedLoginId || "").trim().toLowerCase();
-
-  if (!name) throw new Error("指導者名を入力してください");
-  if (name.length > 40) throw new Error("名前は40文字以内にしてください");
-
-  if (!commonPassword || commonPassword.length < 8) {
-    throw new Error("共通ログインパスワードの設定を確認してください");
-  }
-
-  const coaches = await api(
-    "/rest/v1/coaches?select=id,login_id,sort_order",
-    secret
-  );
-
-  const users = await getUsers(secret);
-
-  let loginId;
-  let sortOrder;
-
-  if (isManager) {
-    if (coaches.some(c => c.login_id === "sanda.60")) {
-      throw new Error("監督アカウントはすでに登録されています");
-    }
-
-    loginId = "sanda.60";
-    sortOrder = 0;
-
-  } else if (requestedLoginId) {
-    if (!/^sanda\.\d{1,3}$/.test(requestedLoginId)) {
-      throw new Error("指定ログインIDは sanda.数字 の形式で入力してください");
-    }
-
-    loginId = requestedLoginId;
-
-    if (coaches.some(c => c.login_id === loginId)) {
-      throw new Error(`ログインID ${loginId} はすでに指導者に登録されています`);
-    }
-
-    const maxSortOrder = coaches.reduce(
-      (max, c) => Math.max(max, Number(c.sort_order) || 0),
-      0
-    );
-
-    sortOrder = maxSortOrder + 100;
-
-  } else {
-    let max = 0;
-
-    for (const c of coaches) {
-      const match = String(c.login_id || "").match(/^sanda\.s(\d{3})$/);
-      if (match) max = Math.max(max, Number(match[1]));
-    }
-
-    for (const u of users) {
-      for (const id of (u.user_metadata?.login_ids || [])) {
-        const match = String(id).match(/^sanda\.s(\d{3})$/);
-        if (match) max = Math.max(max, Number(match[1]));
-      }
-    }
-
-    if (max >= 999) {
-      throw new Error("指導者ログインIDの上限に達しました");
-    }
-
-    loginId = `sanda.s${String(max + 1).padStart(3, "0")}`;
-    sortOrder = max + 100;
-  }
-
-  const conflict = users.find(u =>
-    (u.user_metadata?.login_ids || []).includes(loginId)
-  );
-
-  if (conflict) {
-    throw new Error(`ログインID ${loginId} はすでに使用されています`);
-  }
-
-  const unique = crypto.randomUUID();
-  const email = `coach-${unique}@example.com`;
-
-  const created = await api("/auth/v1/admin/users", secret, {
-    method: "POST",
-    body: JSON.stringify({
-      email,
-      password: commonPassword,
-      email_confirm: true,
-      user_metadata: {
-        login_ids: [loginId],
-        account_type: "coach",
-        coach_name: name
-      }
-    })
-  });
-
-  try {
-    const inserted = await api("/rest/v1/coaches", secret, {
-      method: "POST",
-      headers: { Prefer: "return=representation" },
-      body: JSON.stringify({
-        user_id: created.id,
-        name,
-        login_id: loginId,
-        is_active: true,
-        sort_order: sortOrder
-      })
-    });
-
-    if (!inserted?.length) {
-      throw new Error("指導者情報を登録できませんでした");
-    }
-
-    return {
-      success: true,
-      coach: {
-        id: inserted[0].id,
-        user_id: created.id,
-        name,
-        login_id: loginId,
-        is_active: true,
-        sort_order: sortOrder
-      }
-    };
-
-  } catch (e) {
-    try {
-      await api(`/auth/v1/admin/users/${created.id}`, secret, {
-        method: "DELETE"
-      });
-    } catch {}
-
-    throw e;
-  }
-}
-
-async function setCoachStatus(secret, coachId, enabled) {
-  if (!/^[0-9a-f-]{36}$/i.test(coachId)) {
-    throw new Error("指導者アカウント情報が不正です");
-  }
-
-  const coaches = await api(
-    `/rest/v1/coaches?id=eq.${encodeURIComponent(coachId)}&select=id,user_id,name,login_id,is_active`,
-    secret
-  );
-
-  if (!coaches.length) {
-    throw new Error("指導者アカウントが見つかりません");
-  }
-
-  const coach = coaches[0];
-
-  await api(
-    `/rest/v1/coaches?id=eq.${encodeURIComponent(coachId)}`,
-    secret,
-    {
-      method: "PATCH",
-      headers: { Prefer: "return=minimal" },
-      body: JSON.stringify({ is_active: enabled })
-    }
-  );
-
-  await api(`/auth/v1/admin/users/${coach.user_id}`, secret, {
-    method: "PUT",
-    body: JSON.stringify({
-      ban_duration: enabled ? "none" : "876000h"
-    })
-  });
-
-  return {
-    success: true,
-    coach_id: coach.id,
-    is_active: enabled
-  };
 }
 
 /* ---------------------------------
@@ -920,13 +879,42 @@ export async function onRequest(context) {
     const body = await request.json();
     const action = body.action;
 
+    /* ---------------------------------
+       ログインIDからメールアドレスを検索
+    --------------------------------- */
+
     if (action === "resolve") {
       const loginId = String(body.loginId || "").trim().toLowerCase();
 
-      if (!/^sanda\.(\d{1,3}|s\d{3})$/.test(loginId)) {
+      const isSharedCoach = loginId === SHARED_COACH_LOGIN_ID;
+
+      if (
+        !isSharedCoach &&
+        !/^sanda\.(\d{1,3}|s\d{3})$/.test(loginId)
+      ) {
         return json({ error: "ログインIDを確認してください" }, 400);
       }
 
+      // 指導者共通アカウント
+      if (isSharedCoach) {
+        const result = await ensureSharedCoachAccount(
+          secret,
+          String(env.COMMON_LOGIN_PASSWORD || "")
+        );
+
+        const users = await getUsers(secret);
+        const found = users.find(u => u.id === result.user_id);
+
+        if (!found || isBanned(found)) {
+          return json({
+            error: "指導者共通アカウントを確認できません"
+          }, 404);
+        }
+
+        return json({ email: found.email });
+      }
+
+      // 保護者アカウント
       const users = await getUsers(secret);
       const found = users.find(u =>
         (u.user_metadata?.login_ids || []).includes(loginId) &&
@@ -934,11 +922,17 @@ export async function onRequest(context) {
       );
 
       if (!found) {
-        return json({ error: "アカウントが見つからないか停止中です" }, 404);
+        return json({
+          error: "アカウントが見つからないか停止中です"
+        }, 404);
       }
 
       return json({ email: found.email });
     }
+
+    /* ---------------------------------
+       ここから管理者認証
+    --------------------------------- */
 
     const authHeader = request.headers.get("Authorization") || "";
     const token = authHeader.replace(/^Bearer\s+/i, "");
@@ -979,6 +973,10 @@ export async function onRequest(context) {
       });
     }
 
+    /* ---------------------------------
+       イベント削除
+    --------------------------------- */
+
     if (action === "delete_event") {
       const eventId = String(body.eventId || "");
 
@@ -1000,6 +998,12 @@ export async function onRequest(context) {
       return json(result);
     }
 
+    /* ---------------------------------
+       イベント編集
+       配車回答の要否に対応
+       回答期限は日本時間23:59:59
+    --------------------------------- */
+
     if (action === "update_event") {
       const eventId = String(body.eventId || "");
       const title = String(body.title || "").trim();
@@ -1008,6 +1012,7 @@ export async function onRequest(context) {
       const notes = String(body.notes || "");
       const deadline = String(body.deadline || "");
       const playerIds = body.playerIds;
+      const requiresVehicle = body.requiresVehicle;
 
       if (!/^[0-9a-f-]{36}$/i.test(eventId)) {
         return json({ error: "イベント情報が不正です" }, 400);
@@ -1025,8 +1030,22 @@ export async function onRequest(context) {
         return json({ error: "イベント日付を確認してください" }, 400);
       }
 
-      if (!deadline || !Number.isFinite(Date.parse(deadline))) {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(deadline)) {
         return json({ error: "回答期限を確認してください" }, 400);
+      }
+
+      const deadlineDate = new Date(
+        `${deadline}T23:59:59+09:00`
+      );
+
+      if (!Number.isFinite(deadlineDate.getTime())) {
+        return json({ error: "回答期限を確認してください" }, 400);
+      }
+
+      if (typeof requiresVehicle !== "boolean") {
+        return json({
+          error: "配車回答の要否を選択してください"
+        }, 400);
       }
 
       if (
@@ -1034,7 +1053,9 @@ export async function onRequest(context) {
         playerIds.length === 0 ||
         playerIds.some(id => !/^[0-9a-f-]{36}$/i.test(String(id)))
       ) {
-        return json({ error: "対象選手を1人以上選択してください" }, 400);
+        return json({
+          error: "対象選手を1人以上選択してください"
+        }, 400);
       }
 
       const result = await api(
@@ -1048,14 +1069,19 @@ export async function onRequest(context) {
             p_event_date: eventDate,
             p_location: location,
             p_notes: notes,
-            p_response_deadline: deadline,
-            p_player_ids: playerIds
+            p_response_deadline: deadlineDate.toISOString(),
+            p_player_ids: playerIds,
+            p_requires_vehicle: requiresVehicle
           })
         }
       );
 
       return json(result);
     }
+
+    /* ---------------------------------
+       保護者アカウント一覧
+    --------------------------------- */
 
     if (action === "list") {
       const rows = await listPlayersAndAccounts(secret);
@@ -1072,6 +1098,10 @@ export async function onRequest(context) {
       return json(await deactivatePlayer(secret, playerId));
     }
 
+    /* ---------------------------------
+       新規選手登録
+    --------------------------------- */
+
     if (action === "new_recruit") {
       const cohort = Number(body.cohort);
       const jersey = Number(body.jersey);
@@ -1084,7 +1114,9 @@ export async function onRequest(context) {
       }
 
       if (!Number.isInteger(jersey) || jersey < 0 || jersey > 99) {
-        return json({ error: "背番号は0〜99で入力してください" }, 400);
+        return json({
+          error: "背番号は0〜99で入力してください"
+        }, 400);
       }
 
       if (!fullName) {
@@ -1101,7 +1133,9 @@ export async function onRequest(context) {
       }
 
       if (password.length < 8) {
-        return json({ error: "新しい世帯のパスワードは8文字以上にしてください" }, 400);
+        return json({
+          error: "新しい世帯のパスワードは8文字以上にしてください"
+        }, 400);
       }
 
       const result = await createNewHousehold(
@@ -1110,6 +1144,10 @@ export async function onRequest(context) {
 
       return json({ success: true, ...result });
     }
+
+    /* ---------------------------------
+       保護者アカウント作成・再設定
+    --------------------------------- */
 
     if (action === "create") {
       const cohort = Number(body.cohort);
@@ -1127,10 +1165,15 @@ export async function onRequest(context) {
       }
 
       if (password.length < 8) {
-        return json({ error: "共通パスワードは8文字以上にしてください" }, 400);
+        return json({
+          error: "共通パスワードは8文字以上にしてください"
+        }, 400);
       }
 
-      const householdId = await getHouseholdId(secret, cohort, jersey);
+      const householdId = await getHouseholdId(
+        secret, cohort, jersey
+      );
+
       const players = await getHouseholdPlayers(secret, householdId);
       const loginIds = players
         .filter(p => p.is_active !== false)
@@ -1143,26 +1186,40 @@ export async function onRequest(context) {
 
       if (existing.length) {
         const users = await getUsers(secret);
-        const existingUser = users.find(u => u.id === existing[0].user_id);
+        const existingUser = users.find(u =>
+          u.id === existing[0].user_id
+        );
 
-        if (!existingUser) throw new Error("既存アカウントを確認できません");
+        if (!existingUser) {
+          throw new Error("既存アカウントを確認できません");
+        }
 
-        await api(`/auth/v1/admin/users/${existingUser.id}`, secret, {
-          method: "PUT",
-          body: JSON.stringify({
-            password,
-            ban_duration: "none",
-            user_metadata: {
-              ...(existingUser.user_metadata || {}),
-              login_ids: loginIds
-            }
-          })
+        await api(
+          `/auth/v1/admin/users/${existingUser.id}`,
+          secret,
+          {
+            method: "PUT",
+            body: JSON.stringify({
+              password,
+              ban_duration: "none",
+              user_metadata: {
+                ...(existingUser.user_metadata || {}),
+                login_ids: loginIds
+              }
+            })
+          }
+        );
+
+        return json({
+          success: true,
+          updated: true,
+          login_ids: loginIds
         });
-
-        return json({ success: true, updated: true, login_ids: loginIds });
       }
 
-      const result = await createHouseholdAccount(secret, householdId, password);
+      const result = await createHouseholdAccount(
+        secret, householdId, password
+      );
 
       return json({
         success: true,
@@ -1170,12 +1227,18 @@ export async function onRequest(context) {
       });
     }
 
+    /* ---------------------------------
+       保護者アカウント一括作成
+    --------------------------------- */
+
     if (action === "bulk_create") {
       const password = String(body.password || "");
       const offset = Math.max(0, Number(body.offset) || 0);
 
       if (password.length < 8) {
-        return json({ error: "共通パスワードは8文字以上にしてください" }, 400);
+        return json({
+          error: "共通パスワードは8文字以上にしてください"
+        }, 400);
       }
 
       const activePlayers = await api(
@@ -1188,7 +1251,9 @@ export async function onRequest(context) {
         secret
       );
 
-      const linkMap = new Map(allLinks.map(x => [x.player_id, x.household_id]));
+      const linkMap = new Map(
+        allLinks.map(x => [x.player_id, x.household_id])
+      );
 
       const householdIds = [...new Set(
         activePlayers.map(p => linkMap.get(p.id)).filter(Boolean)
@@ -1198,9 +1263,14 @@ export async function onRequest(context) {
 
       if (!householdId) {
         return json({
-          success: true, done: true, nextOffset: offset,
-          total: householdIds.length, created: 0, skipped: 0,
-          failed: 0, results: []
+          success: true,
+          done: true,
+          nextOffset: offset,
+          total: householdIds.length,
+          created: 0,
+          skipped: 0,
+          failed: 0,
+          results: []
         });
       }
 
@@ -1209,7 +1279,9 @@ export async function onRequest(context) {
       try {
         result = {
           household_id: householdId,
-          ...await createHouseholdAccount(secret, householdId, password)
+          ...await createHouseholdAccount(
+            secret, householdId, password
+          )
         };
       } catch (e) {
         result = {
@@ -1231,6 +1303,10 @@ export async function onRequest(context) {
       });
     }
 
+    /* ---------------------------------
+       保護者アカウント停止・再開
+    --------------------------------- */
+
     if (action === "disable" || action === "enable") {
       const userId = String(body.userId || "");
 
@@ -1248,7 +1324,9 @@ export async function onRequest(context) {
         !targetProfile[0].household_id ||
         targetProfile[0].is_admin
       ) {
-        return json({ error: "停止・再開できないアカウントです" }, 400);
+        return json({
+          error: "停止・再開できないアカウントです"
+        }, 400);
       }
 
       await api(`/auth/v1/admin/users/${userId}`, secret, {
@@ -1262,45 +1340,31 @@ export async function onRequest(context) {
     }
 
     /* ---------------------------------
-       指導者管理操作
+       指導者管理
+       個人別の新規作成・停止は廃止
     --------------------------------- */
 
     if (action === "coach_list") {
       return json({ coaches: await listCoaches(secret) });
     }
 
-    if (action === "coach_create") {
-      const commonPassword = String(env.COMMON_LOGIN_PASSWORD || "");
-      const name = String(body.name || "");
-      const isManager = body.isManager === true;
-      const loginId = String(body.loginId || "");
-
-      const result = await createCoach(
-        secret,
-        commonPassword,
-        name,
-        isManager,
-        loginId
-      );
-
-      return json(result);
+    if (
+      action === "coach_create" ||
+      action === "coach_disable" ||
+      action === "coach_enable"
+    ) {
+      return json({
+        error: "個人別指導者アカウントの管理は終了しました。共通IDをご利用ください。"
+      }, 410);
     }
 
-    if (action === "coach_disable" || action === "coach_enable") {
-      const coachId = String(body.coachId || "");
-
-      const result = await setCoachStatus(
-        secret,
-        coachId,
-        action === "coach_enable"
-      );
-
-      return json(result);
-    }
-
-    return json({ error: "操作が指定されていません" }, 400);
+    return json({
+      error: "操作が指定されていません"
+    }, 400);
 
   } catch (error) {
-    return json({ error: error.message || "処理に失敗しました" }, 500);
+    return json({
+      error: error.message || "処理に失敗しました"
+    }, 500);
   }
 }
