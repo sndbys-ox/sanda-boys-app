@@ -1004,7 +1004,7 @@ export async function onRequest(context) {
        回答期限は日本時間23:59:59
     --------------------------------- */
 
-    if (action === "update_event") {
+    if (action === "update_event" || action === "admin_update_event") {
       const eventId = String(body.eventId || "");
       const title = String(body.title || "").trim();
       const eventDate = String(body.eventDate || "");
