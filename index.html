@@ -9,9 +9,67 @@
 <style>
 *{box-sizing:border-box}
 body{margin:0;background:#f3f5f7;color:#263238;font-family:system-ui,sans-serif;font-size:15px}
-header{background:#174b70;color:white;padding:18px 16px}
-header h1{font-size:21px;margin:0}
-header p{margin:4px 0 0;font-size:13px}
+.site-header{
+  background:linear-gradient(135deg,#153f46 0%,#20545a 100%);
+  color:#fff;
+  padding:25px 18px 19px;
+  box-shadow:0 3px 12px #102f3526;
+}
+.site-header-inner{
+  max-width:760px;
+  margin:0 auto;
+}
+.site-header h1{
+  font-size:25px;
+  font-weight:800;
+  letter-spacing:.07em;
+  margin:0;
+  line-height:1.35;
+}
+.site-header-main{
+  margin:5px 0 0;
+  font-size:13px;
+  letter-spacing:.08em;
+  color:#e0edef;
+}
+.site-header-brand{
+  display:flex;
+  align-items:center;
+  gap:9px;
+  margin-top:17px;
+}
+.site-header-badge{
+  display:inline-block;
+  border:1px solid #a9c9ca;
+  color:#e8f3f3;
+  border-radius:5px;
+  padding:3px 8px;
+  font-size:10px;
+  font-weight:800;
+  letter-spacing:.16em;
+}
+.site-header-sub{
+  font-size:12px;
+  font-weight:600;
+  letter-spacing:.12em;
+  color:#d5e7e7;
+}
+.site-header-line{
+  height:1px;
+  background:#a9c9ca55;
+  margin:13px 0 9px;
+}
+.site-header-english{
+  margin:0;
+  font-size:10px;
+  letter-spacing:.18em;
+  color:#c1d8d9;
+  font-weight:500;
+}
+@media(max-width:600px){
+  .site-header{padding:22px 16px 17px}
+  .site-header h1{font-size:23px}
+}
 main{max-width:760px;margin:auto;padding:12px}
 .card{background:white;border-radius:12px;padding:16px;margin-bottom:14px;box-shadow:0 2px 8px #0000000c}
 h2{font-size:18px;margin:0 0 14px}
