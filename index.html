@@ -960,7 +960,11 @@ function renderParentAnswers(ev,mine,locked){
       <div><label>配車</label><select id="vehicle_${esc(ev.id)}" ${locked?"disabled":""} onchange="toggleCapacity('${esc(ev.id)}')">
         <option value="">未回答</option><option value="true" ${v.is_available===true?"selected":""}>可能</option><option value="false" ${v.is_available===false?"selected":""}>不可</option>
       </select></div>
-      <div><label>乗車可能人数</label><input id="capacity_${esc(ev.id)}" type="number" min="1" max="20" value="${esc(v.capacity??"")}" ${locked||v.is_available!==true?"disabled":""}></div>
+  <div>
+  <label>乗車可能人数</label>
+  <div class="small" style="margin-top:-3px;margin-bottom:5px">※運転手を含む</div>
+  <input id="capacity_${esc(ev.id)}" type="number" min="1" max="20" value="${esc(v.capacity??"")}" ${locked||v.is_available!==true?"disabled":""}>
+</div>
     </div>`:"<p class='small'>このイベントは配車回答不要です。</p>"}
     <label>父母以外の兄弟姉妹の参加人数</label>
     <input id="siblingCount_${esc(ev.id)}" type="number" min="0" max="20" value="${esc(v.sibling_count??0)}" ${locked?"disabled":""}>
